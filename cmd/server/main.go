@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gopay/internal/config"
+	"gopay/internal/database"
 	"gopay/internal/handler"
 	"gopay/internal/routes"
 	"gopay/internal/service"
@@ -42,6 +43,18 @@ func run(logger *slog.Logger) error {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
+	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which Cloud Run and
+	// Kubernetes send before stopping a container.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.Connect(ctx, cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer pool.Close() // Runs after serve returns, once requests are done.
+	logger.Info("database connected")
+
 	// Dependency injection: build each layer and pass it to the next.
 	router, err := routes.New(logger, routes.Handlers{
 		Health: handler.NewHealthHandler(service.NewHealthService(cfg.AppName, cfg.Env)),
@@ -50,11 +63,6 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}
-
-	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which Cloud Run and
-	// Kubernetes send before stopping a container.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	listener, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {

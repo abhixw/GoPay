@@ -1,0 +1,59 @@
+// Package repository defines how the application stores and loads data,
+// without saying which database is used.
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"gopay/internal/models"
+)
+
+// Errors returned by every implementation. Check them with errors.Is.
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrAlreadyExists    = errors.New("already exists")
+	ErrInvalidReference = errors.New("referenced record does not exist")
+	ErrInvalidData      = errors.New("data violates a database rule")
+)
+
+// UserRepository stores users.
+type UserRepository interface {
+	// Create inserts user and fills in its ID and timestamps.
+	Create(ctx context.Context, user *models.User) error
+	GetByID(ctx context.Context, id string) (*models.User, error)
+	// GetByEmail ignores case.
+	GetByEmail(ctx context.Context, email string) (*models.User, error)
+}
+
+// WalletRepository stores wallets.
+type WalletRepository interface {
+	// Create inserts wallet and fills in its ID and timestamps.
+	Create(ctx context.Context, wallet *models.Wallet) error
+	GetByID(ctx context.Context, id string) (*models.Wallet, error)
+	ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error)
+}
+
+// TransactionRepository stores transactions. It only records them; it never
+// changes wallet balances.
+type TransactionRepository interface {
+	// Create inserts tx as pending and fills in its ID, status and timestamps.
+	Create(ctx context.Context, tx *models.Transaction) error
+	GetByID(ctx context.Context, id string) (*models.Transaction, error)
+	// ListByWalletID returns money in and out of a wallet, newest first.
+	ListByWalletID(ctx context.Context, walletID string, limit, offset int) ([]models.Transaction, error)
+	UpdateStatus(ctx context.Context, id string, status models.TransactionStatus) error
+}
+
+// IdempotencyRepository stores idempotency keys.
+type IdempotencyRepository interface {
+	// Create claims a key. It returns ErrAlreadyExists if the user already
+	// has it, including when it has expired but not been deleted yet.
+	Create(ctx context.Context, key *models.IdempotencyKey) error
+	Get(ctx context.Context, userID, key string) (*models.IdempotencyKey, error)
+	// SaveResponse stores the result to replay when the request is retried.
+	SaveResponse(ctx context.Context, userID, key string, status int, body json.RawMessage) error
+	// DeleteExpired removes expired keys and returns how many there were.
+	DeleteExpired(ctx context.Context) (int64, error)
+}
