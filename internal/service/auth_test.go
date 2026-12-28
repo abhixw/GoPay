@@ -122,7 +122,7 @@ func TestRegisterAndLogin(t *testing.T) {
 		t.Errorf("password was not stored as a bcrypt hash")
 	}
 
-	wallet, err := NewWalletService(wallets).GetForUser(ctx, user.ID)
+	wallet, err := NewWalletService(wallets, nil, nil).GetForUser(ctx, user.ID)
 	if err != nil || wallet.Balance != 0 || wallet.Currency != models.CurrencyINR {
 		t.Errorf("new wallet = %+v, %v; want an empty INR wallet", wallet, err)
 	}
@@ -186,7 +186,7 @@ func TestStorageErrorsAreNotAuthErrors(t *testing.T) {
 	_, registerErr := s.Register(ctx, "a@example.com", "A", goodPassword)
 	_, _, loginErr := s.Login(ctx, "a@example.com", goodPassword)
 	_, getErr := NewUserService(users).Get(ctx, "1")
-	_, walletErr := NewWalletService(&fakeWallets{err: down}).GetForUser(ctx, "1")
+	_, walletErr := NewWalletService(&fakeWallets{err: down}, nil, nil).GetForUser(ctx, "1")
 	for name, err := range map[string]error{"Register": registerErr, "Login": loginErr, "Get": getErr, "GetForUser": walletErr} {
 		if !errors.Is(err, down) || errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrUserNotFound) || errors.Is(err, ErrWalletNotFound) {
 			t.Errorf("%s() error = %v, want the storage error", name, err)

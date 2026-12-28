@@ -14,6 +14,7 @@ import (
 // WalletGetter is what WalletHandler needs from the service layer.
 type WalletGetter interface {
 	GetForUser(ctx context.Context, userID string) (*models.Wallet, error)
+	Balance(ctx context.Context, userID string) (models.Money, error)
 }
 
 // WalletHandler serves the caller's own wallet.
@@ -33,8 +34,8 @@ type moneyResponse struct {
 	Formatted string `json:"formatted"` // For display only.
 }
 
-func newMoneyResponse(amount int64, currency string) moneyResponse {
-	return moneyResponse{Amount: amount, Currency: currency, Formatted: models.FormatMinor(amount)}
+func newMoneyResponse(m models.Money) moneyResponse {
+	return moneyResponse{Amount: m.Amount, Currency: m.Currency, Formatted: models.FormatMinor(m.Amount)}
 }
 
 type walletResponse struct {
@@ -53,7 +54,7 @@ func (h *WalletHandler) Get(c *gin.Context) {
 	}
 	response.OK(c, walletResponse{
 		ID:        wallet.ID,
-		Balance:   newMoneyResponse(wallet.Balance, wallet.Currency),
+		Balance:   newMoneyResponse(models.Money{Amount: wallet.Balance, Currency: wallet.Currency}),
 		CreatedAt: wallet.CreatedAt.UTC(),
 		UpdatedAt: wallet.UpdatedAt.UTC(),
 	})
@@ -61,10 +62,10 @@ func (h *WalletHandler) Get(c *gin.Context) {
 
 // Balance handles GET /api/v1/wallet/balance.
 func (h *WalletHandler) Balance(c *gin.Context) {
-	wallet, err := h.wallets.GetForUser(c.Request.Context(), middleware.UserID(c))
+	balance, err := h.wallets.Balance(c.Request.Context(), middleware.UserID(c))
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	response.OK(c, newMoneyResponse(wallet.Balance, wallet.Currency))
+	response.OK(c, newMoneyResponse(balance))
 }

@@ -70,7 +70,7 @@ func (h *TransferHandler) Create(c *gin.Context) {
 	response.Created(c, transferResponse{
 		ID:        transfer.ID,
 		Status:    transfer.Status,
-		Amount:    newMoneyResponse(transfer.Amount, transfer.Currency),
+		Amount:    newMoneyResponse(models.Money{Amount: transfer.Amount, Currency: transfer.Currency}),
 		CreatedAt: transfer.CreatedAt.UTC(),
 	})
 }

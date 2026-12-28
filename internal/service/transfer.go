@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"time"
 
@@ -27,12 +28,14 @@ type TransferRequest struct {
 
 // TransferService moves money between users.
 type TransferService struct {
-	tx repository.Transactor
+	tx     repository.Transactor
+	cache  BalanceCache
+	logger *slog.Logger
 }
 
-// NewTransferService returns a TransferService that uses tx.
-func NewTransferService(tx repository.Transactor) *TransferService {
-	return &TransferService{tx: tx}
+// NewTransferService returns a TransferService.
+func NewTransferService(tx repository.Transactor, cache BalanceCache, logger *slog.Logger) *TransferService {
+	return &TransferService{tx: tx, cache: cache, logger: logger}
 }
 
 // Transfer moves money from the sender to the receiver. The debit, the credit,
@@ -64,6 +67,7 @@ func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (tr
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
 	defer cancel()
 
+	var receiverID string
 	err = s.tx.WithinTx(ctx, func(repos repository.Repositories) error {
 		id, original, err := claimKey(ctx, repos, req.SenderID, req.IdempotencyKey, hash)
 		if err != nil {
@@ -71,51 +75,76 @@ func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (tr
 		}
 		if original != nil {
 			transfer, replayed = original, true
+			receiverWallet, err := repos.Wallets.GetByID(ctx, *original.ToWalletID)
+			if err != nil {
+				return err
+			}
+			receiverID = receiverWallet.UserID
 			return nil
 		}
 
-		senderWalletID, receiverWalletID, err := findWallets(ctx, repos, req.SenderID, receiverEmail, req.Currency)
+		p, err := findParties(ctx, repos, req.SenderID, receiverEmail, req.Currency)
 		if err != nil {
 			return err
 		}
-		transfer, err = move(ctx, repos, id, senderWalletID, receiverWalletID, req.Amount, req.Currency)
+		receiverID = p.receiverID
+		transfer, err = move(ctx, repos, id, p.senderWalletID, p.receiverWalletID, req.Amount, req.Currency)
 		return err
 	})
+
+	// This runs before the client gets its answer, so it cannot read an old
+	// balance afterwards. It also runs after errors, because a lost connection
+	// during commit can hide a success, and after replays, because the
+	// original request may have crashed before getting here.
+	if receiverID != "" {
+		if cacheErr := s.cache.Invalidate(ctx, req.SenderID, receiverID); cacheErr != nil {
+			// The transfer itself is unaffected. Old balances may be shown
+			// until they expire.
+			s.logger.ErrorContext(ctx, "cached balances may be stale", slog.Any("error", cacheErr))
+		}
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("transfer: %w", err)
 	}
 	return transfer, replayed, nil
 }
 
-// findWallets returns only IDs. Balances read here would not be locked yet, so
+// parties identifies both sides of a transfer.
+type parties struct {
+	senderWalletID   string
+	receiverWalletID string
+	receiverID       string
+}
+
+// findParties returns only IDs. Balances read here would not be locked yet, so
 // they could be out of date by the time they are used.
-func findWallets(ctx context.Context, repos repository.Repositories, senderID, receiverEmail, currency string) (senderWalletID, receiverWalletID string, err error) {
+func findParties(ctx context.Context, repos repository.Repositories, senderID, receiverEmail, currency string) (parties, error) {
 	receiver, err := repos.Users.GetByEmail(ctx, receiverEmail)
 	if errors.Is(err, repository.ErrNotFound) {
-		return "", "", ErrReceiverNotFound
+		return parties{}, ErrReceiverNotFound
 	}
 	if err != nil {
-		return "", "", err
+		return parties{}, err
 	}
 	if receiver.ID == senderID {
-		return "", "", ErrSameWallet
+		return parties{}, ErrSameWallet
 	}
 
 	senderWallet, err := repos.Wallets.GetByUserID(ctx, senderID, currency)
 	if errors.Is(err, repository.ErrNotFound) {
-		return "", "", ErrWalletNotFound
+		return parties{}, ErrWalletNotFound
 	}
 	if err != nil {
-		return "", "", err
+		return parties{}, err
 	}
 	receiverWallet, err := repos.Wallets.GetByUserID(ctx, receiver.ID, currency)
 	if errors.Is(err, repository.ErrNotFound) {
-		return "", "", ErrReceiverNotFound
+		return parties{}, ErrReceiverNotFound
 	}
 	if err != nil {
-		return "", "", err
+		return parties{}, err
 	}
-	return senderWallet.ID, receiverWallet.ID, nil
+	return parties{senderWalletID: senderWallet.ID, receiverWalletID: receiverWallet.ID, receiverID: receiver.ID}, nil
 }
 
 // move locks both wallets, checks the balance and records the transfer. It

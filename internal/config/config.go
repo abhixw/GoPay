@@ -23,6 +23,13 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	Database        Database
 	Auth            Auth
+	Redis           Redis
+}
+
+// Redis holds the cache settings.
+type Redis struct {
+	URL        string // Empty turns caching off. May contain a password: never log it.
+	BalanceTTL time.Duration
 }
 
 // Auth holds the access token settings.
@@ -69,6 +76,10 @@ func Load() (Config, error) {
 	}
 
 	if cfg.Auth, err = loadAuth(); err != nil {
+		return Config{}, err
+	}
+	cfg.Redis.URL = os.Getenv("REDIS_URL")
+	if cfg.Redis.BalanceTTL, err = getDuration("BALANCE_CACHE_TTL", 30*time.Second); err != nil {
 		return Config{}, err
 	}
 

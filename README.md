@@ -70,6 +70,14 @@ To add test money locally:
 psql "$DATABASE_URL" -v email=a@example.com -v amount=100000 -f docs/dev-deposit.sql
 ```
 
+### Balance cache
+
+`GET /api/v1/wallet/balance` reads from Redis first and falls back to PostgreSQL. A transfer clears both users' cached balances before it responds. Transfers themselves never read the cache, so a wrong or missing entry cannot affect money.
+
+Redis is optional. If it fails, balances come from PostgreSQL and transfers continue. If it fails exactly when a transfer needs to clear an entry, an old balance can be shown until `BALANCE_CACHE_TTL` passes.
+
+Redis holds only user IDs, balances and version counters. Keep it on a private network.
+
 ## Configuration
 
 Settings come from environment variables. `DATABASE_URL` and `JWT_SECRET` are required.
@@ -83,6 +91,8 @@ Settings come from environment variables. `DATABASE_URL` and `JWT_SECRET` are re
 | `DATABASE_URL` | none | PostgreSQL connection URL |
 | `JWT_SECRET` | none | Signs access tokens; at least 32 bytes. Generate with `openssl rand -hex 32` |
 | `JWT_ACCESS_TTL` | `15m` | Access token lifetime |
+| `REDIS_URL` | none | Redis connection URL. Caching is off if empty |
+| `BALANCE_CACHE_TTL` | `30s` | How long a balance stays cached |
 | `DB_MAX_CONNS` | `10` | Most connections one instance opens |
 | `DB_MIN_CONNS` | `2` | Connections kept open when idle |
 | `DB_MAX_CONN_LIFETIME` | `1h` | Age at which a connection is replaced |
@@ -132,7 +142,7 @@ TEST_DATABASE_URL="$DATABASE_URL" go test -race ./tests
 | `internal/repository/postgres` | Their PostgreSQL implementation |
 | `internal/models` | Domain types |
 | `internal/database` | Connection pool and migration runner |
-| `internal/cache` | Cache connection (placeholder) |
+| `internal/cache` | Redis balance cache |
 | `migrations` | SQL schema changes |
 | `tests` | Integration tests; unit tests sit beside the code they test |
 | `docs` | Project documentation |

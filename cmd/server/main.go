@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gopay/internal/auth"
+	"gopay/internal/cache"
 	"gopay/internal/config"
 	"gopay/internal/database"
 	"gopay/internal/handler"
@@ -57,6 +58,12 @@ func run(logger *slog.Logger) error {
 	defer pool.Close() // Runs after serve returns, once requests are done.
 	logger.Info("database connected")
 
+	balances, closeCache, err := newBalanceCache(ctx, logger, cfg.Redis)
+	if err != nil {
+		return err
+	}
+	defer closeCache()
+
 	// Dependency injection: build each layer and pass it to the next.
 	users := postgres.NewUserRepository(pool)
 	tokens := auth.NewTokenManager(cfg.Auth.JWTSecret, cfg.Auth.TokenTTL)
@@ -71,8 +78,8 @@ func run(logger *slog.Logger) error {
 		Status:   handler.NewStatusHandler(service.NewStatusService(cfg.AppName, cfg.Env, startedAt)),
 		Auth:     handler.NewAuthHandler(authService),
 		User:     handler.NewUserHandler(service.NewUserService(users)),
-		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(pool))),
-		Transfer: handler.NewTransferHandler(service.NewTransferService(transactor)),
+		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(pool), balances, logger)),
+		Transfer: handler.NewTransferHandler(service.NewTransferService(transactor, balances, logger)),
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
@@ -84,4 +91,24 @@ func run(logger *slog.Logger) error {
 	}
 
 	return serve(ctx, logger, newServer(router), listener, cfg.ShutdownTimeout)
+}
+
+// newBalanceCache returns the cache and a function that closes it. A wrong URL
+// is an error, but an unreachable Redis is not: the cache is optional.
+func newBalanceCache(ctx context.Context, logger *slog.Logger, cfg config.Redis) (service.BalanceCache, func(), error) {
+	if cfg.URL == "" {
+		logger.Info("balance cache disabled: REDIS_URL is not set")
+		return cache.Disabled{}, func() {}, nil
+	}
+
+	client, err := cache.Connect(cfg.URL)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := client.Ping(ctx).Err(); err != nil {
+		logger.Warn("redis is unreachable; continuing without cached balances", slog.Any("error", err))
+	} else {
+		logger.Info("redis connected")
+	}
+	return cache.NewBalanceCache(client, cfg.BalanceTTL), func() { _ = client.Close() }, nil
 }

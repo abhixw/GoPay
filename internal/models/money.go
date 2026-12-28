@@ -5,6 +5,12 @@ import "fmt"
 // CurrencyINR is the only currency GoPay supports for now.
 const CurrencyINR = "INR"
 
+// Money is an exact amount in one currency.
+type Money struct {
+	Amount   int64 // Minor units, such as paise.
+	Currency string
+}
+
 // minorPerMajor is the number of paise in a rupee. Some currencies differ
 // (JPY has no minor unit), so revisit this before supporting others.
 const minorPerMajor = 100

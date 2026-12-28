@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"gopay/internal/auth"
+	"gopay/internal/cache"
 	"gopay/internal/handler"
 	"gopay/internal/repository/postgres"
 	"gopay/internal/routes"
@@ -59,21 +60,27 @@ func newAPI(t *testing.T) *api {
 	return newAPIOn(t, newDB(t))
 }
 
-// newAPIOn wires the application to an existing database.
+// newAPIOn wires the application to an existing database, without a cache.
 func newAPIOn(t *testing.T, db *pgxpool.Pool) *api {
 	t.Helper()
+	return newAPIWith(t, db, cache.Disabled{})
+}
+
+func newAPIWith(t *testing.T, db *pgxpool.Pool, balances service.BalanceCache) *api {
+	t.Helper()
+	logs := &syncBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	users := postgres.NewUserRepository(db)
 	tokens := auth.NewTokenManager(jwtSecret, time.Minute)
 	authService, err := service.NewAuthService(users, postgres.NewTransactor(db), tokens, bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &syncBuffer{}
-	router, err := routes.New(slog.New(slog.NewJSONHandler(logs, nil)), tokens, routes.Handlers{
+	router, err := routes.New(logger, tokens, routes.Handlers{
 		Auth:     handler.NewAuthHandler(authService),
 		User:     handler.NewUserHandler(service.NewUserService(users)),
-		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(db))),
-		Transfer: handler.NewTransferHandler(service.NewTransferService(postgres.NewTransactor(db))),
+		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(db), balances, logger)),
+		Transfer: handler.NewTransferHandler(service.NewTransferService(postgres.NewTransactor(db), balances, logger)),
 	})
 	if err != nil {
 		t.Fatal(err)
