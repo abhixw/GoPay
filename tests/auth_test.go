@@ -59,14 +59,15 @@ func newAPI(t *testing.T) *api {
 	db := newDB(t)
 	users := postgres.NewUserRepository(db)
 	tokens := auth.NewTokenManager(jwtSecret, time.Minute)
-	authService, err := service.NewAuthService(users, tokens, bcrypt.MinCost)
+	authService, err := service.NewAuthService(users, postgres.NewTransactor(db), tokens, bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
 	logs := &syncBuffer{}
 	router, err := routes.New(slog.New(slog.NewJSONHandler(logs, nil)), tokens, routes.Handlers{
-		Auth: handler.NewAuthHandler(authService),
-		User: handler.NewUserHandler(service.NewUserService(users)),
+		Auth:   handler.NewAuthHandler(authService),
+		User:   handler.NewUserHandler(service.NewUserService(users)),
+		Wallet: handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(db))),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +164,7 @@ func TestAuthFlow(t *testing.T) {
 	}
 
 	// A genuine token stops working once its user is gone.
-	if _, err := a.db.Exec(context.Background(), "DELETE FROM users"); err != nil {
+	if _, err := a.db.Exec(context.Background(), "WITH w AS (DELETE FROM wallets) DELETE FROM users"); err != nil {
 		t.Fatal(err)
 	}
 	a.expect("deleted user", a.do("GET", mePath, "Bearer "+token, ""), 401, "UNAUTHORIZED")

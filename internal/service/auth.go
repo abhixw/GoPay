@@ -35,6 +35,7 @@ type TokenGenerator interface {
 // AuthService registers users and logs them in.
 type AuthService struct {
 	users     repository.UserRepository
+	tx        repository.Transactor
 	tokens    TokenGenerator
 	cost      int
 	dummyHash []byte
@@ -42,15 +43,15 @@ type AuthService struct {
 
 // NewAuthService returns an AuthService that hashes with the given bcrypt
 // cost. Use PasswordCost outside tests.
-func NewAuthService(users repository.UserRepository, tokens TokenGenerator, cost int) (*AuthService, error) {
+func NewAuthService(users repository.UserRepository, tx repository.Transactor, tokens TokenGenerator, cost int) (*AuthService, error) {
 	dummyHash, err := bcrypt.GenerateFromPassword([]byte("not a real password"), cost)
 	if err != nil {
 		return nil, fmt.Errorf("hash dummy password: %w", err)
 	}
-	return &AuthService{users: users, tokens: tokens, cost: cost, dummyHash: dummyHash}, nil
+	return &AuthService{users: users, tx: tx, tokens: tokens, cost: cost, dummyHash: dummyHash}, nil
 }
 
-// Register creates a user. It returns a *ValidationError for bad input and
+// Register creates a user and their empty wallet. It returns a *ValidationError for bad input and
 // ErrEmailTaken if the email is in use.
 func (s *AuthService) Register(ctx context.Context, email, fullName, password string) (*models.User, error) {
 	email = normalizeEmail(email)
@@ -65,12 +66,19 @@ func (s *AuthService) Register(ctx context.Context, email, fullName, password st
 	}
 
 	user := &models.User{Email: email, FullName: fullName, PasswordHash: string(hash)}
-	// The unique index decides. Checking first with a SELECT would let two
-	// simultaneous requests both pass the check.
-	if err := s.users.Create(ctx, user); err != nil {
-		if errors.Is(err, repository.ErrAlreadyExists) {
-			return nil, ErrEmailTaken
+	// One transaction, so there can never be a user without a wallet.
+	err = s.tx.WithinTx(ctx, func(repos repository.Repositories) error {
+		// The unique index decides. Checking first with a SELECT would let
+		// two simultaneous requests both pass the check.
+		if err := repos.Users.Create(ctx, user); err != nil {
+			if errors.Is(err, repository.ErrAlreadyExists) {
+				return ErrEmailTaken
+			}
+			return err
 		}
+		return repos.Wallets.Create(ctx, &models.Wallet{UserID: user.ID, Currency: models.CurrencyINR})
+	})
+	if err != nil {
 		return nil, fmt.Errorf("register: %w", err)
 	}
 	return user, nil

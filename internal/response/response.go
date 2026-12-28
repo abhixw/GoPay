@@ -17,6 +17,7 @@ const (
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
 	CodeEmailTaken         = "EMAIL_TAKEN"
 	CodeTooLarge           = "REQUEST_TOO_LARGE"
+	CodeWalletNotFound     = "WALLET_NOT_FOUND"
 	CodeNotFound           = "NOT_FOUND"
 	CodeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
 	CodeInternal           = "INTERNAL_ERROR"

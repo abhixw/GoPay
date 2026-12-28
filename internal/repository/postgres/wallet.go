@@ -47,6 +47,20 @@ func (r *WalletRepository) GetByID(ctx context.Context, id string) (*models.Wall
 	return &wallet, nil
 }
 
+// GetByUserID implements repository.WalletRepository.
+func (r *WalletRepository) GetByUserID(ctx context.Context, userID, currency string) (*models.Wallet, error) {
+	const query = `
+		SELECT id, user_id, currency, balance, created_at, updated_at
+		FROM wallets
+		WHERE user_id = $1 AND currency = $2`
+
+	wallet, err := scanWallet(r.db.QueryRow(ctx, query, userID, currency))
+	if err != nil {
+		return nil, wrapError("get wallet by user", err)
+	}
+	return &wallet, nil
+}
+
 // ListByUserID implements repository.WalletRepository.
 func (r *WalletRepository) ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error) {
 	const query = `

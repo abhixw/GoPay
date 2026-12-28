@@ -21,6 +21,8 @@ func writeError(c *gin.Context, err error) {
 		response.Error(c, http.StatusConflict, response.CodeEmailTaken, "email is already registered")
 	case errors.Is(err, service.ErrInvalidCredentials):
 		response.Unauthorized(c, response.CodeInvalidCredentials, "invalid email or password")
+	case errors.Is(err, service.ErrWalletNotFound):
+		response.Error(c, http.StatusNotFound, response.CodeWalletNotFound, "wallet not found")
 	default:
 		_ = c.Error(err)
 		response.InternalError(c)

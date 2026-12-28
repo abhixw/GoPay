@@ -18,6 +18,19 @@ var (
 	ErrInvalidData      = errors.New("data violates a database rule")
 )
 
+// Repositories groups repositories that share one database transaction.
+type Repositories struct {
+	Users   UserRepository
+	Wallets WalletRepository
+}
+
+// Transactor makes several repository calls succeed or fail together.
+type Transactor interface {
+	// WithinTx commits if fn returns nil. Otherwise it undoes everything fn
+	// did and returns fn's error. fn must use only the repositories it is given.
+	WithinTx(ctx context.Context, fn func(Repositories) error) error
+}
+
 // UserRepository stores users.
 type UserRepository interface {
 	// Create inserts user and fills in its ID and timestamps.
@@ -32,6 +45,8 @@ type WalletRepository interface {
 	// Create inserts wallet and fills in its ID and timestamps.
 	Create(ctx context.Context, wallet *models.Wallet) error
 	GetByID(ctx context.Context, id string) (*models.Wallet, error)
+	// GetByUserID returns the user's wallet in one currency.
+	GetByUserID(ctx context.Context, userID, currency string) (*models.Wallet, error)
 	ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error)
 }
 

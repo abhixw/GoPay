@@ -53,6 +53,40 @@ func (f *fakeUsers) GetByID(_ context.Context, id string) (*models.User, error) 
 	return nil, repository.ErrNotFound
 }
 
+// fakeWallets is an in-memory WalletRepository. Methods it does not define
+// come from the embedded nil interface and would panic if called.
+type fakeWallets struct {
+	repository.WalletRepository
+	byUser map[string]*models.Wallet
+	err    error
+}
+
+func (f *fakeWallets) Create(_ context.Context, w *models.Wallet) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.byUser[w.UserID] = w
+	return nil
+}
+
+func (f *fakeWallets) GetByUserID(_ context.Context, userID, currency string) (*models.Wallet, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if w, ok := f.byUser[userID]; ok && w.Currency == currency {
+		return w, nil
+	}
+	return nil, repository.ErrNotFound
+}
+
+// fakeTx runs the function without a real transaction. Rollback is covered by
+// the integration tests.
+type fakeTx struct{ repos repository.Repositories }
+
+func (f fakeTx) WithinTx(_ context.Context, fn func(repository.Repositories) error) error {
+	return fn(f.repos)
+}
+
 type fakeTokens struct{}
 
 func (fakeTokens) Generate(userID string) (string, time.Duration, error) {
@@ -61,9 +95,10 @@ func (fakeTokens) Generate(userID string) (string, time.Duration, error) {
 
 const goodPassword = "correct horse battery"
 
-func newAuth(t *testing.T, users *fakeUsers) *AuthService {
+func newAuth(t *testing.T, users *fakeUsers, wallets *fakeWallets) *AuthService {
 	t.Helper()
-	s, err := NewAuthService(users, fakeTokens{}, bcrypt.MinCost) // Fast hashes for tests.
+	tx := fakeTx{repository.Repositories{Users: users, Wallets: wallets}}
+	s, err := NewAuthService(users, tx, fakeTokens{}, bcrypt.MinCost) // Fast hashes for tests.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +108,8 @@ func newAuth(t *testing.T, users *fakeUsers) *AuthService {
 func TestRegisterAndLogin(t *testing.T) {
 	ctx := context.Background()
 	users := &fakeUsers{byEmail: map[string]*models.User{}}
-	s := newAuth(t, users)
+	wallets := &fakeWallets{byUser: map[string]*models.Wallet{}}
+	s := newAuth(t, users, wallets)
 
 	user, err := s.Register(ctx, "  Asha@Example.com ", " Asha Rao ", goodPassword)
 	if err != nil {
@@ -84,6 +120,11 @@ func TestRegisterAndLogin(t *testing.T) {
 	}
 	if strings.Contains(user.PasswordHash, goodPassword) || !strings.HasPrefix(user.PasswordHash, "$2") {
 		t.Errorf("password was not stored as a bcrypt hash")
+	}
+
+	wallet, err := NewWalletService(wallets).GetForUser(ctx, user.ID)
+	if err != nil || wallet.Balance != 0 || wallet.Currency != models.CurrencyINR {
+		t.Errorf("new wallet = %+v, %v; want an empty INR wallet", wallet, err)
 	}
 
 	if _, err := s.Register(ctx, "ASHA@example.com", "Copy", goodPassword); !errors.Is(err, ErrEmailTaken) {
@@ -123,7 +164,7 @@ func TestRegisterValidation(t *testing.T) {
 		{"name too long", "a@example.com", strings.Repeat("n", 101), goodPassword, false},
 		{"name with NUL", "a@example.com", "A\x00B", goodPassword, false},
 	}
-	s := newAuth(t, &fakeUsers{byEmail: map[string]*models.User{}})
+	s := newAuth(t, &fakeUsers{byEmail: map[string]*models.User{}}, &fakeWallets{byUser: map[string]*models.Wallet{}})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := s.Register(context.Background(), tt.email, tt.fullName, tt.password)
@@ -140,13 +181,14 @@ func TestStorageErrorsAreNotAuthErrors(t *testing.T) {
 	ctx := context.Background()
 	down := errors.New("database is down")
 	users := &fakeUsers{err: down}
-	s := newAuth(t, users)
+	s := newAuth(t, users, &fakeWallets{err: down})
 
 	_, registerErr := s.Register(ctx, "a@example.com", "A", goodPassword)
 	_, _, loginErr := s.Login(ctx, "a@example.com", goodPassword)
 	_, getErr := NewUserService(users).Get(ctx, "1")
-	for name, err := range map[string]error{"Register": registerErr, "Login": loginErr, "Get": getErr} {
-		if !errors.Is(err, down) || errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrUserNotFound) {
+	_, walletErr := NewWalletService(&fakeWallets{err: down}).GetForUser(ctx, "1")
+	for name, err := range map[string]error{"Register": registerErr, "Login": loginErr, "Get": getErr, "GetForUser": walletErr} {
+		if !errors.Is(err, down) || errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrUserNotFound) || errors.Is(err, ErrWalletNotFound) {
 			t.Errorf("%s() error = %v, want the storage error", name, err)
 		}
 	}

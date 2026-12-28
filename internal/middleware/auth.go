@@ -37,6 +37,7 @@ func RequireAuth(tokens TokenValidator) gin.HandlerFunc {
 			return
 		}
 
+		c.Header("Cache-Control", "no-store") // The response is personal.
 		c.Set(userIDKey, userID)
 		c.Next()
 	}

@@ -2,7 +2,7 @@
 
 A cloud-native payment backend written in Go with the Gin framework.
 
-**Status:** registration, login and user profiles. Payments are not implemented yet.
+**Status:** registration, login, user profiles and wallets. Payments are not implemented yet.
 
 ## Run
 
@@ -25,7 +25,17 @@ curl http://localhost:8080/health
 | GET | `/api/v1/status` | Service name, environment, start time and uptime |
 | POST | `/api/v1/auth/register` | Creates a user from `email`, `full_name` and `password` |
 | POST | `/api/v1/auth/login` | Returns an access token for `email` and `password` |
-| GET | `/api/v1/users/me` | The caller's profile. Needs `Authorization: Bearer <token>` |
+| GET | `/api/v1/users/me` | The caller's profile |
+| GET | `/api/v1/wallet` | The caller's wallet, created at registration |
+| GET | `/api/v1/wallet/balance` | Only the balance |
+
+`/users/me` and `/wallet` endpoints need an `Authorization: Bearer <token>` header.
+
+Money is always an integer in minor units (paise). `formatted` is for display only:
+
+```json
+{"amount":125050,"currency":"INR","formatted":"1250.50"}
+```
 
 Passwords must be at least 12 characters and at most 72 bytes.
 
@@ -36,7 +46,7 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INTERNAL_ERROR` (500).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND` and `WALLET_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INTERNAL_ERROR` (500).
 
 ## Configuration
 

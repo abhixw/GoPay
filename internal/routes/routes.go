@@ -21,6 +21,7 @@ type Handlers struct {
 	Status *handler.StatusHandler
 	Auth   *handler.AuthHandler
 	User   *handler.UserHandler
+	Wallet *handler.WalletHandler
 }
 
 // New builds the router with global middleware and all routes registered.
@@ -51,6 +52,8 @@ func New(logger *slog.Logger, tokens middleware.TokenValidator, h Handlers) (*gi
 	// Everything in this group needs a valid access token.
 	protected := v1.Group("", middleware.RequireAuth(tokens))
 	protected.GET("/users/me", h.User.Me)
+	protected.GET("/wallet", h.Wallet.Get)
+	protected.GET("/wallet/balance", h.Wallet.Balance)
 
 	return router, nil
 }
