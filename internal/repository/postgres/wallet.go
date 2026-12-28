@@ -61,25 +61,6 @@ func (r *WalletRepository) GetByUserID(ctx context.Context, userID, currency str
 	return &wallet, nil
 }
 
-// ListByUserID implements repository.WalletRepository.
-func (r *WalletRepository) ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error) {
-	const query = `
-		SELECT id, user_id, currency, balance, created_at, updated_at
-		FROM wallets
-		WHERE user_id = $1
-		ORDER BY currency`
-
-	rows, err := r.db.Query(ctx, query, userID)
-	if err != nil {
-		return nil, wrapError("list wallets by user", err)
-	}
-	// CollectRows closes rows, which returns the connection to the pool.
-	wallets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (models.Wallet, error) {
-		return scanWallet(row)
-	})
-	return wallets, wrapError("list wallets by user", err)
-}
-
 // LockByIDs implements repository.WalletRepository.
 func (r *WalletRepository) LockByIDs(ctx context.Context, ids ...string) (map[string]models.Wallet, error) {
 	// ORDER BY id makes every transaction lock wallets in the same order. If

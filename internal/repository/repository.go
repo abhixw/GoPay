@@ -49,7 +49,6 @@ type WalletRepository interface {
 	GetByID(ctx context.Context, id string) (*models.Wallet, error)
 	// GetByUserID returns the user's wallet in one currency.
 	GetByUserID(ctx context.Context, userID, currency string) (*models.Wallet, error)
-	ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error)
 	// LockByIDs returns the wallets by ID and stops others from changing them
 	// until the surrounding transaction ends. Lock every wallet you need in
 	// one call: separate calls can deadlock.
@@ -66,9 +65,6 @@ type TransactionRepository interface {
 	// means pending, and an empty ID means a new random one.
 	Create(ctx context.Context, tx *models.Transaction) error
 	GetByID(ctx context.Context, id string) (*models.Transaction, error)
-	// ListByWalletID returns money in and out of a wallet, newest first.
-	ListByWalletID(ctx context.Context, walletID string, limit, offset int) ([]models.Transaction, error)
-	UpdateStatus(ctx context.Context, id string, status models.TransactionStatus) error
 }
 
 // LedgerRepository records balance changes. Entries can never be changed.
@@ -87,6 +83,4 @@ type IdempotencyRepository interface {
 	// claiming the same key, Create waits for it to finish.
 	Create(ctx context.Context, key *models.IdempotencyKey) error
 	Get(ctx context.Context, userID, key string) (*models.IdempotencyKey, error)
-	// DeleteExpired removes expired keys and returns how many there were.
-	DeleteExpired(ctx context.Context) (int64, error)
 }

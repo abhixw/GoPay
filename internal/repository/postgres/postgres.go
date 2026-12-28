@@ -55,11 +55,3 @@ func wrapError(op string, err error) error {
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
-
-// requireRow returns ErrNotFound when an update matched nothing.
-func requireRow(op string, tag pgconn.CommandTag, err error) error {
-	if err == nil && tag.RowsAffected() == 0 {
-		err = pgx.ErrNoRows
-	}
-	return wrapError(op, err)
-}

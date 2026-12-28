@@ -56,9 +56,3 @@ func (r *IdempotencyRepository) Get(ctx context.Context, userID, key string) (*m
 	}
 	return &k, nil
 }
-
-// DeleteExpired implements repository.IdempotencyRepository.
-func (r *IdempotencyRepository) DeleteExpired(ctx context.Context) (int64, error) {
-	tag, err := r.db.Exec(ctx, `DELETE FROM idempotency_keys WHERE expires_at <= now()`)
-	return tag.RowsAffected(), wrapError("delete expired idempotency keys", err)
-}

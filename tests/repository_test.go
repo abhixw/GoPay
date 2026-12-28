@@ -3,7 +3,6 @@ package tests
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -70,16 +69,11 @@ func TestWalletRepository(t *testing.T) {
 	db := newDB(t)
 	repo := postgres.NewWalletRepository(db)
 	user := createUser(t, db, "a@example.com")
-	usd := createWallet(t, db, user.ID, "USD")
 	inr := createWallet(t, db, user.ID, "INR")
 
 	got, err := repo.GetByID(ctx, inr.ID)
 	if err != nil || *got != *inr {
 		t.Errorf("GetByID() = %+v, %v; want %+v", got, err, inr)
-	}
-	list, err := repo.ListByUserID(ctx, user.ID)
-	if err != nil || len(list) != 2 || list[0] != *inr || list[1] != *usd {
-		t.Errorf("ListByUserID() = %+v, %v; want INR then USD", list, err)
 	}
 
 	_, err = repo.GetByID(ctx, missingID)
@@ -104,63 +98,22 @@ func TestTransactionRepository(t *testing.T) {
 	b := createWallet(t, db, createUser(t, db, "b@example.com").ID, "INR").ID
 
 	deposit := &models.Transaction{Type: models.TransactionDeposit, ToWalletID: &a, Amount: 5000, Currency: "INR"}
-	transfer := &models.Transaction{Type: models.TransactionTransfer, FromWalletID: &a, ToWalletID: &b, Amount: 1000, Currency: "INR"}
+	transfer := &models.Transaction{Type: models.TransactionTransfer, Status: models.StatusCompleted, FromWalletID: &a, ToWalletID: &b, Amount: 1000, Currency: "INR"}
 	for _, tx := range []*models.Transaction{deposit, transfer} {
 		if err := repo.Create(ctx, tx); err != nil {
 			t.Fatalf("create %s: %v", tx.Type, err)
 		}
-		if tx.Status != models.StatusPending {
-			t.Errorf("new %s status = %s, want pending", tx.Type, tx.Status)
-		}
+	}
+	if deposit.Status != models.StatusPending {
+		t.Errorf("default status = %s, want pending", deposit.Status)
 	}
 
-	if err := repo.UpdateStatus(ctx, transfer.ID, models.StatusCompleted); err != nil {
-		t.Fatalf("UpdateStatus() error = %v", err)
-	}
 	got, err := repo.GetByID(ctx, transfer.ID)
 	if err != nil {
 		t.Fatalf("GetByID() error = %v", err)
 	}
-	if got.Status != models.StatusCompleted || got.Amount != 1000 || *got.FromWalletID != a || *got.ToWalletID != b || !got.UpdatedAt.After(got.CreatedAt) {
+	if got.Status != models.StatusCompleted || got.Amount != 1000 || *got.FromWalletID != a || *got.ToWalletID != b {
 		t.Errorf("GetByID() = %+v", got)
-	}
-
-	list := func(wallet string, limit, offset int) (ids []string) {
-		txs, err := repo.ListByWalletID(ctx, wallet, limit, offset)
-		if err != nil {
-			t.Fatalf("ListByWalletID() error = %v", err)
-		}
-		for _, tx := range txs {
-			ids = append(ids, tx.ID)
-		}
-		return ids
-	}
-	if ids := list(a, 10, 0); len(ids) != 2 || ids[0] != transfer.ID || ids[1] != deposit.ID {
-		t.Errorf("history of a = %v, want transfer then deposit", ids)
-	}
-	if ids := list(a, 1, 1); len(ids) != 1 || ids[0] != deposit.ID {
-		t.Errorf("second page of a = %v, want deposit", ids)
-	}
-	if ids := list(b, 10, 0); len(ids) != 1 || ids[0] != transfer.ID {
-		t.Errorf("history of b = %v, want transfer", ids)
-	}
-
-	// Money in and out must interleave correctly at every page boundary.
-	for i := range 6 {
-		tx := &models.Transaction{Type: models.TransactionTransfer, FromWalletID: &a, ToWalletID: &b, Amount: 1, Currency: "INR"}
-		if i%3 == 0 {
-			tx.FromWalletID, tx.ToWalletID = &b, &a
-		}
-		if err := repo.Create(ctx, tx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	all, paged := list(a, 100, 0), []string{}
-	for offset := 0; offset < 10; offset += 3 {
-		paged = append(paged, list(a, 3, offset)...)
-	}
-	if len(all) != 8 || !slices.Equal(all, paged) {
-		t.Errorf("pages = %v\nwant    %v", paged, all)
 	}
 
 	missing := missingID
@@ -173,13 +126,14 @@ func TestTransactionRepository(t *testing.T) {
 		{"transfer to itself", models.Transaction{Type: models.TransactionTransfer, FromWalletID: &a, ToWalletID: &a, Amount: 1, Currency: "INR"}, repository.ErrInvalidData},
 		{"transfer without source", models.Transaction{Type: models.TransactionTransfer, ToWalletID: &a, Amount: 1, Currency: "INR"}, repository.ErrInvalidData},
 		{"deposit with source", models.Transaction{Type: models.TransactionDeposit, FromWalletID: &b, ToWalletID: &a, Amount: 1, Currency: "INR"}, repository.ErrInvalidData},
+		{"unknown status", models.Transaction{Type: models.TransactionDeposit, Status: "lost", ToWalletID: &a, Amount: 1, Currency: "INR"}, repository.ErrInvalidData},
 		{"missing wallet", models.Transaction{Type: models.TransactionDeposit, ToWalletID: &missing, Amount: 1, Currency: "INR"}, repository.ErrInvalidReference},
 	}
 	for _, tt := range invalid {
 		wantErr(t, tt.name, repo.Create(ctx, &tt.tx), tt.want)
 	}
-	wantErr(t, "update missing", repo.UpdateStatus(ctx, missingID, models.StatusFailed), repository.ErrNotFound)
-	wantErr(t, "unknown status", repo.UpdateStatus(ctx, deposit.ID, "lost"), repository.ErrInvalidData)
+	_, err = repo.GetByID(ctx, missingID)
+	wantErr(t, "missing ID", err, repository.ErrNotFound)
 }
 
 func hoursFromNow(hours int) time.Time { return time.Now().Add(time.Duration(hours) * time.Hour) }
@@ -208,7 +162,7 @@ func TestIdempotencyRepository(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 	wantErr(t, "same key", claim(newKey(user.ID, "k1", 1)), repository.ErrAlreadyExists)
-	if err := claim(newKey(other.ID, "k1", -1)); err != nil {
+	if err := claim(newKey(other.ID, "k1", 1)); err != nil {
 		t.Errorf("another user could not use the same key: %v", err)
 	}
 
@@ -217,14 +171,8 @@ func TestIdempotencyRepository(t *testing.T) {
 		t.Errorf("Get() = %+v, %v; want transaction %s", got, err, k1.TransactionID)
 	}
 
-	if n, err := repo.DeleteExpired(ctx); err != nil || n != 1 {
-		t.Errorf("DeleteExpired() = %d, %v; want 1", n, err)
-	}
-	_, err = repo.Get(ctx, other.ID, "k1")
-	wantErr(t, "expired key", err, repository.ErrNotFound)
-	if _, err := repo.Get(ctx, user.ID, "k1"); err != nil {
-		t.Errorf("live key was deleted: %v", err)
-	}
+	_, err = repo.Get(ctx, user.ID, "k2")
+	wantErr(t, "unknown key", err, repository.ErrNotFound)
 }
 
 // Repositories built on a transaction succeed or fail together.

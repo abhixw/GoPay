@@ -1,0 +1,90 @@
+# Releases main to Cloud Run. It never runs by itself: start it from the
+# Actions tab. Set up Google Cloud first, as described in docs/DEPLOY_GCP.md.
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy # One release at a time, and never stop one halfway.
+  cancel-in-progress: false
+
+jobs:
+  configured:
+    name: Check configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the main branch and the Google Cloud settings
+        env:
+          BRANCH: ${{ github.ref }}
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+        run: |
+          if [ "$BRANCH" != refs/heads/main ]; then
+            echo "::error::Only main can be deployed."
+            exit 1
+          fi
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ]; then
+            echo "::error::Set the repository variables GCP_PROJECT_ID and GCP_WIF_PROVIDER. See docs/DEPLOY_GCP.md."
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: configured
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to Cloud Run
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # Proves to Google which workflow this is. No key is stored.
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'asia-south1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: gopay-deploy@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Install gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Build and push the image
+        run: |
+          image="$REGION-docker.pkg.dev/$PROJECT_ID/gopay/api:$GITHUB_SHA"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --platform linux/amd64 --provenance=false -t "$image" .
+          docker push "$image"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      # The old version keeps running during this step, so every migration must
+      # work with it too.
+      - name: Run the migrations
+        run: |
+          gcloud run jobs update gopay-migrate --image="$IMAGE" --region="$REGION"
+          gcloud run jobs execute gopay-migrate --region="$REGION" --wait
+
+      # This fails if /ready does not pass on the new version, and the old one
+      # then keeps all the traffic.
+      - name: Start the new version without traffic
+        run: gcloud run deploy gopay --image="$IMAGE" --region="$REGION" --no-traffic --tag=candidate
+
+      - name: Send traffic to the new version
+        run: gcloud run services update-traffic gopay --region="$REGION" --to-latest

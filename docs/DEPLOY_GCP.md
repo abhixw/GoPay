@@ -2,7 +2,7 @@
 
 This guide deploys GoPay to Cloud Run with a Cloud SQL database. Run the commands in order, in one terminal, from the repository root.
 
-**Status:** the commands have been checked against gcloud 596 for valid syntax, but have not yet been run against a real project.
+**Status:** nothing has been deployed yet. The commands and the release workflow have been checked for valid syntax, but not run against a real project.
 
 ## Services
 
@@ -279,6 +279,57 @@ Test the `candidate` URL that the last command shows, then:
 ```sh
 gcloud run services update-traffic gopay --region=$REGION --to-latest
 ```
+
+## Automate releases
+
+`.github/workflows/deploy.yml` does the steps above from GitHub, after running all CI checks on the same commit. It runs only when you start it. Finish steps 1 to 7 first, because it updates an existing service.
+
+No key is stored in GitHub. Google instead checks a short-lived token that proves the request comes from this repository's `main` branch and its `production` environment (Workload Identity Federation).
+
+In GitHub, first create an environment named `production` under *Settings > Environments*, and add yourself as a required reviewer. Every release then waits for your approval. Then create the identity:
+
+```sh
+export DEPLOY_SA=gopay-deploy@$PROJECT_ID.iam.gserviceaccount.com
+export REPO_ID=1515647825  # github.com/abhixw/GoPay. A fork has its own: see api.github.com/repos/OWNER/NAME
+export PROJECT_NUMBER=$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')
+
+gcloud services enable iamcredentials.googleapis.com sts.googleapis.com
+gcloud iam service-accounts create gopay-deploy --display-name="GoPay releases"
+
+gcloud iam workload-identity-pools create github --location=global
+gcloud iam workload-identity-pools providers create-oidc gopay \
+  --location=global --workload-identity-pool=github \
+  --issuer-uri=https://token.actions.githubusercontent.com \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
+  --attribute-condition="assertion.repository_id == '$REPO_ID' && assertion.ref == 'refs/heads/main' && assertion.environment == 'production'"
+
+gcloud iam service-accounts add-iam-policy-binding $DEPLOY_SA \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID"
+```
+
+Give it only what a release needs. It cannot read the secrets, but it can release code that does, so protect the `main` branch.
+
+```sh
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+  --member=serviceAccount:$DEPLOY_SA --role=roles/run.developer --condition=None
+gcloud artifacts repositories add-iam-policy-binding $REPO --location=$REGION \
+  --member=serviceAccount:$DEPLOY_SA --role=roles/artifactregistry.writer
+for SA in $RUN_SA $MIGRATE_SA; do
+  gcloud iam service-accounts add-iam-policy-binding $SA \
+    --member=serviceAccount:$DEPLOY_SA --role=roles/iam.serviceAccountUser
+done
+```
+
+Under *Settings > Secrets and variables > Actions > Variables*, add these. They are not secret.
+
+| Variable | Value |
+| --- | --- |
+| `GCP_PROJECT_ID` | The value of `$PROJECT_ID` |
+| `GCP_WIF_PROVIDER` | The output of `echo projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/gopay` |
+| `GCP_REGION` | Only if it is not `asia-south1` |
+
+To release, open *Actions > Deploy > Run workflow*. If the new version does not become ready, the old one keeps all the traffic.
 
 ## Roll back
 
