@@ -2,25 +2,61 @@
 
 This guide deploys GoPay to Cloud Run with a Cloud SQL database. Run the commands in order, in one terminal, from the repository root.
 
-**Status:** nothing has been deployed yet. The commands and the release workflow have been checked for valid syntax, but not run against a real project.
+## Status
 
-## Services
+**GoPay is not deployed on Google Cloud.** Nothing below has run against a real project.
 
-| Service | Purpose |
+| Part | Works locally | Prepared for GCP | Deployed on GCP |
+| --- | --- | --- | --- |
+| Go server in a container | Yes. The `amd64` image was also run with Cloud Run's memory limit | Commands | **No** |
+| PostgreSQL | Yes, version 18 | Cloud SQL commands. Its socket-style connection was tested with a local PostgreSQL | **No** |
+| Migrations | Yes | Cloud Run job commands | **No** |
+| Docker images | Yes | Artifact Registry commands | **No** |
+| Secrets | From `.env` | Secret Manager and IAM commands | **No** |
+| Logs | JSON on standard output, in Cloud Logging's format | Automatic on Cloud Run | **No** |
+| Release from GitHub | | [Workflow](../.github/workflows/deploy.yml), never run | **No** |
+| Redis | Yes | Memorystore is optional and **not planned at first** | **No** |
+
+The `gcloud` commands were checked for valid syntax only. Permissions, quotas and networking can be tested only in a real project.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    client([Client]) -->|HTTPS| run
+    subgraph gh [GitHub]
+        actions["GitHub Actions<br/>tests, then a manual release"]
+    end
+    subgraph gcp [Google Cloud project]
+        ar["Artifact Registry<br/>Docker images"]
+        run["Cloud Run service<br/>gopay"]
+        job["Cloud Run job<br/>gopay-migrate"]
+        sql[("Cloud SQL<br/>PostgreSQL")]
+        sm["Secret Manager<br/>JWT secret, database password"]
+        log["Cloud Logging"]
+    end
+    actions -->|pushes an image| ar
+    actions -->|runs migrations| job
+    actions -->|releases| run
+    ar -->|image| run
+    ar -->|image| job
+    run -->|encrypted socket| sql
+    job -->|encrypted socket| sql
+    sm -->|environment variables| run
+    sm -->|database password| job
+    run -->|JSON logs| log
+    job -->|logs| log
+```
+
+| Service | Role |
 | --- | --- |
-| Cloud Run | Runs the container, adds HTTPS, and scales from zero to a set maximum |
-| Cloud Run job | Runs the database migrations once per release |
-| Cloud SQL | Managed PostgreSQL with backups |
-| Artifact Registry | Stores the Docker images |
-| Secret Manager | Stores the JWT secret and database password |
-| Cloud Logging | Collects the JSON logs the app writes to standard output |
-| Memorystore for Redis | Optional balance cache. **Not used at first**, see [below](#optional-memorystore-for-redis) |
-
-```
-client --HTTPS--> Cloud Run (gopay) --encrypted socket--> Cloud SQL
-                       |
-                       +-- secrets from Secret Manager, logs to Cloud Logging
-```
+| Cloud Run service | Runs the container behind HTTPS. Each instance takes up to 40 requests at once. It starts from zero to two instances as needed |
+| Cloud Run job | Runs the migrations once per release, before the new version gets traffic |
+| Cloud SQL | Managed PostgreSQL with daily backups. Cloud Run connects through a socket under `/cloudsql`, which checks IAM permissions and encrypts the connection |
+| Artifact Registry | Stores one image per commit, tagged with its commit ID |
+| Secret Manager | Holds the JWT secret and database password. Cloud Run passes them to the container as environment variables |
+| Cloud Logging | Collects what the app writes to standard output. `severity` and `message` are fields it understands |
+| Memorystore for Redis | Not part of this deployment. [Optional](#optional-memorystore-for-redis), and it would cost more than everything else together |
 
 ## Cost
 
@@ -380,6 +416,22 @@ gcloud run services update gopay --region=$REGION \
   --network=default --subnet=default --vpc-egress=private-ranges-only \
   --update-secrets=REDIS_URL=gopay-redis-url:1
 ```
+
+## Troubleshooting
+
+These are typical causes, not problems seen in a real deployment. Start with the [logs](#logs).
+
+| Problem | Likely cause and fix |
+| --- | --- |
+| The container failed to start or its startup probe failed | `/ready` never passed. The logs show which setting is wrong, or that the database is unreachable |
+| `exec format error` | The image was built for the wrong processor. Build with `--platform linux/amd64` |
+| Permission denied on a secret | The service account needs `secretAccessor` on that secret. Repeat [step 3](#3-secrets) |
+| No socket under `/cloudsql`, or connection refused | `--set-cloudsql-instances` is missing, or the service account lacks `roles/cloudsql.client` |
+| `password authentication failed` | The password in Secret Manager differs from the database user's |
+| `remaining connection slots are reserved` | Too many connections. Lower `DB_MAX_CONNS` or `--max-instances` |
+| 403 from Google on every request | The service is private. Use the `api` function in [step 8](#8-verify), or [make it public](#9-make-it-public) |
+| `iam.serviceAccounts.actAs` denied | Whoever deploys needs `roles/iam.serviceAccountUser` on both service accounts |
+| The release workflow is rejected when signing in | It must run from `main`, in the `production` environment, in the repository whose ID you configured |
 
 ## Delete everything
 

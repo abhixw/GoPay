@@ -1,6 +1,6 @@
 # API reference
 
-Base URL when running locally: `http://localhost:8080`. Requests and responses are JSON.
+Base URL when running locally: `http://localhost:8080`. Requests and responses are JSON. These are all the endpoints in [routes.go](../internal/routes/routes.go); there is no OpenAPI file.
 
 | Method | Path | Token | Purpose |
 | --- | --- | --- | --- |
@@ -33,11 +33,22 @@ Base your code on `code`. The wording of `message` may change.
 
 **Limits.** Request bodies can be up to 1 MiB. Requests that take longer than 10 seconds return `TIMEOUT`.
 
+**Common errors.** Each endpoint below lists its own errors. In addition:
+
+| Applies to | Errors |
+| --- | --- |
+| Endpoints marked "Token: required" | 401 `UNAUTHORIZED`, 401 `TOKEN_EXPIRED` |
+| Endpoints with a body | 400 `INVALID_REQUEST`, 413 `REQUEST_TOO_LARGE` |
+| Everything under `/api/v1` except `/status` | 503 `TIMEOUT` |
+| Any endpoint | 500 `INTERNAL_ERROR` |
+
 ## Endpoints
 
 ### GET /health
 
-Does not check the database, so use it to decide whether to restart the app.
+**Token:** none. **Body:** none. **Success:** 200.
+
+Confirms that the process is running. It does not check the database, so use it to decide whether to restart the app.
 
 ```json
 {"success":true,"data":{"status":"ok","service":"gopay","environment":"development"}}
@@ -45,7 +56,9 @@ Does not check the database, so use it to decide whether to restart the app.
 
 ### GET /ready
 
-Returns 503 `NOT_READY` while the database is unreachable. Use it to decide whether to send traffic.
+**Token:** none. **Body:** none. **Success:** 200. **Errors:** 503 `NOT_READY` while the database is unreachable.
+
+Use it to decide whether to send traffic.
 
 ```json
 {"success":true,"data":{"status":"ready"}}
@@ -53,11 +66,19 @@ Returns 503 `NOT_READY` while the database is unreachable. Use it to decide whet
 
 ### GET /api/v1/status
 
+**Token:** none. **Body:** none. **Success:** 200.
+
+Shows which service is running and since when.
+
 ```json
 {"success":true,"data":{"service":"gopay","environment":"development","started_at":"2026-12-28T21:05:00.554214Z","uptime_seconds":1}}
 ```
 
 ### POST /api/v1/auth/register
+
+**Token:** none. **Success:** 201. **Errors:** 400 `VALIDATION_ERROR`, 409 `EMAIL_TAKEN`.
+
+Creates a user.
 
 | Field | Rules |
 | --- | --- |
@@ -76,9 +97,11 @@ curl http://localhost:8080/api/v1/auth/register \
 {"success":true,"data":{"id":"6dde5928-7c50-4fcd-b5f5-6dc79f6bcf27","email":"asha@example.com","full_name":"Asha Rao","created_at":"2026-12-28T21:05:02.465769Z"}}
 ```
 
-Errors: `VALIDATION_ERROR`, `EMAIL_TAKEN`.
-
 ### POST /api/v1/auth/login
+
+**Token:** none. **Success:** 200. **Errors:** 401 `INVALID_CREDENTIALS`, for both an unknown email and a wrong password.
+
+Returns an access token. Both fields, `email` and `password`, are required.
 
 ```sh
 curl http://localhost:8080/api/v1/auth/login \
@@ -91,9 +114,11 @@ curl http://localhost:8080/api/v1/auth/login \
 {"success":true,"data":{"access_token":"eyJhbGciOiJIUzI1NiIs...","token_type":"Bearer","expires_in":900}}
 ```
 
-Errors: `INVALID_CREDENTIALS`, for both an unknown email and a wrong password.
-
 ### GET /api/v1/users/me
+
+**Token:** required. **Headers:** `Authorization`. **Body:** none. **Success:** 200.
+
+Returns your profile.
 
 ```json
 {"success":true,"data":{"id":"6dde5928-7c50-4fcd-b5f5-6dc79f6bcf27","email":"asha@example.com","full_name":"Asha Rao","created_at":"2026-12-28T21:05:02.465769Z"}}
@@ -101,23 +126,31 @@ Errors: `INVALID_CREDENTIALS`, for both an unknown email and a wrong password.
 
 ### GET /api/v1/wallet
 
+**Token:** required. **Headers:** `Authorization`. **Body:** none. **Success:** 200. **Errors:** 404 `WALLET_NOT_FOUND`.
+
+Returns your INR wallet, always from the database.
+
 ```json
 {"success":true,"data":{"id":"a2ea008d-5814-4dbd-9fbe-738aba5801cc","balance":{"amount":100000,"currency":"INR","formatted":"1000.00"},"created_at":"2026-12-28T21:05:02.465769Z","updated_at":"2026-12-28T21:05:02.860842Z"}}
 ```
 
-Errors: `WALLET_NOT_FOUND`.
-
 ### GET /api/v1/wallet/balance
 
-May come from the cache. A transfer clears it for both users before responding.
+**Token:** required. **Headers:** `Authorization`. **Body:** none. **Success:** 200. **Errors:** 404 `WALLET_NOT_FOUND`.
+
+Returns only your balance. It may come from the cache. A transfer clears it for both users before responding.
 
 ```json
 {"success":true,"data":{"amount":100000,"currency":"INR","formatted":"1000.00"}}
 ```
 
-Errors: `WALLET_NOT_FOUND`.
-
 ### POST /api/v1/transfers
+
+**Token:** required. **Headers:** `Authorization`, `Idempotency-Key`. **Success:** 201.
+
+**Errors:** 400 `VALIDATION_ERROR`, 400 `SAME_WALLET`, 404 `WALLET_NOT_FOUND`, 404 `RECEIVER_NOT_FOUND`, 422 `INSUFFICIENT_BALANCE`, 422 `IDEMPOTENCY_KEY_REUSED`.
+
+Sends money to another user.
 
 | Input | Rules |
 | --- | --- |
@@ -139,8 +172,6 @@ curl http://localhost:8080/api/v1/transfers \
 ```json
 {"success":true,"data":{"id":"20396ebd-6c49-4d71-a049-7fde0a9146ae","status":"completed","amount":{"amount":25050,"currency":"INR","formatted":"250.50"},"created_at":"2026-12-28T21:05:02.894577Z"}}
 ```
-
-Errors: `VALIDATION_ERROR`, `SAME_WALLET`, `WALLET_NOT_FOUND`, `RECEIVER_NOT_FOUND`, `INSUFFICIENT_BALANCE`, `IDEMPOTENCY_KEY_REUSED`.
 
 #### Retrying safely
 

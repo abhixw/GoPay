@@ -51,4 +51,4 @@ From `.env`, Compose also uses `JWT_SECRET`, `JWT_ACCESS_TTL`, `APP_ENV` and `BA
 
 ## Handling secrets
 
-Never commit `.env`; Git and Docker both ignore it. On Google Cloud, secrets come from [Secret Manager](DEPLOY_GCP.md#3-secrets). Changing `JWT_SECRET` signs everyone out.
+Never commit `.env`; Git and Docker both ignore it. On Google Cloud, secrets come from [Secret Manager](gcp-deployment.md#3-secrets). Changing `JWT_SECRET` signs everyone out.

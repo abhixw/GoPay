@@ -38,7 +38,7 @@ docker compose logs app migrate
 
 | Problem | Cause and fix |
 | --- | --- |
-| Tests pass suspiciously fast | The integration tests were skipped. Set [`TEST_DATABASE_URL`](TESTING.md) |
+| Tests pass suspiciously fast | The integration tests were skipped. Set [`TEST_DATABASE_URL`](testing.md) |
 | CI fails at formatting | Run `gofmt -w .` |
 | CI fails at "Download dependencies" with a diff | Run `go mod tidy` and commit `go.mod` and `go.sum` |
 | CI fails at "Known vulnerabilities" without a code change | A new vulnerability was published. Update the module or Go version it names |

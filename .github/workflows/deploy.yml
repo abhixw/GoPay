@@ -1,5 +1,5 @@
 # Releases main to Cloud Run. It never runs by itself: start it from the
-# Actions tab. Set up Google Cloud first, as described in docs/DEPLOY_GCP.md.
+# Actions tab. Set up Google Cloud first, as described in docs/gcp-deployment.md.
 name: Deploy
 
 on:
@@ -29,7 +29,7 @@ jobs:
             exit 1
           fi
           if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ]; then
-            echo "::error::Set the repository variables GCP_PROJECT_ID and GCP_WIF_PROVIDER. See docs/DEPLOY_GCP.md."
+            echo "::error::Set the repository variables GCP_PROJECT_ID and GCP_WIF_PROVIDER. See docs/gcp-deployment.md."
             exit 1
           fi
 
