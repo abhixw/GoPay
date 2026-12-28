@@ -30,6 +30,10 @@ docker compose down -v                                    # stop and DELETE all 
 
 PostgreSQL reads `POSTGRES_PASSWORD` only when it first creates its data. Changing it later needs `ALTER USER`, or `down -v` to start again.
 
+## Deploy to Google Cloud
+
+See [docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md) for costs, setup, releases and rollback.
+
 ## Run without Docker
 
 Requires PostgreSQL 13 or newer and the Go version listed in `go.mod`, or newer.

@@ -24,7 +24,7 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := newLogger(os.Stdout)
 
 	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which Cloud Run and
 	// Kubernetes send before stopping a container.
