@@ -34,6 +34,11 @@ func newTestRouter(t *testing.T) (*gin.Engine, *bytes.Buffer) {
 	}
 
 	router.GET("/panic", func(*gin.Context) { panic("secret detail") })
+	router.GET("/deadline", func(c *gin.Context) {
+		if _, ok := c.Request.Context().Deadline(); ok {
+			response.OK(c, "has a deadline")
+		}
+	})
 	router.GET("/panic-late", func(c *gin.Context) {
 		c.String(http.StatusOK, "partial")
 		panic("too late")
@@ -51,6 +56,7 @@ func TestRouter(t *testing.T) {
 	}{
 		{"health", http.MethodGet, "/health", http.StatusOK, ""},
 		{"status", http.MethodGet, "/api/v1/status", http.StatusOK, ""},
+		{"requests have a deadline", http.MethodGet, "/deadline", http.StatusOK, ""},
 		{"unknown path", http.MethodGet, "/nope", http.StatusNotFound, response.CodeNotFound},
 		{"status without version prefix", http.MethodGet, "/status", http.StatusNotFound, response.CodeNotFound},
 		{"wrong method", http.MethodPost, "/health", http.StatusMethodNotAllowed, response.CodeMethodNotAllowed},

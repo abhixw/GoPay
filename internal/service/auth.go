@@ -51,8 +51,8 @@ func NewAuthService(users repository.UserRepository, tx repository.Transactor, t
 	return &AuthService{users: users, tx: tx, tokens: tokens, cost: cost, dummyHash: dummyHash}, nil
 }
 
-// Register creates a user and their empty wallet. It returns a *ValidationError for bad input and
-// ErrEmailTaken if the email is in use.
+// Register creates a user and their empty wallet. It returns a
+// *ValidationError for bad input and ErrEmailTaken if the email is in use.
 func (s *AuthService) Register(ctx context.Context, email, fullName, password string) (*models.User, error) {
 	email = normalizeEmail(email)
 	fullName = strings.TrimSpace(fullName)
@@ -87,12 +87,16 @@ func (s *AuthService) Register(ctx context.Context, email, fullName, password st
 // Login returns an access token and how long it lasts. An unknown email and a
 // wrong password both return ErrInvalidCredentials.
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, time.Duration, error) {
-	user, err := s.users.GetByEmail(ctx, normalizeEmail(email))
+	email = normalizeEmail(email)
+	// Nobody can have registered with these. The password length matters:
+	// bcrypt would silently ignore everything after maxPasswordBytes.
+	if !validEmail(email) || len(password) > maxPasswordBytes {
+		return "", 0, s.rejectLogin(password)
+	}
+
+	user, err := s.users.GetByEmail(ctx, email)
 	if errors.Is(err, repository.ErrNotFound) {
-		// Do the same slow work as for a real user, so the response time
-		// does not reveal which emails are registered.
-		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
-		return "", 0, ErrInvalidCredentials
+		return "", 0, s.rejectLogin(password)
 	}
 	if err != nil {
 		return "", 0, fmt.Errorf("login: %w", err)
@@ -113,14 +117,26 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	return token, ttl, nil
 }
 
+// rejectLogin does the same slow work as checking a real password, so the
+// response time does not reveal which emails are registered.
+func (s *AuthService) rejectLogin(password string) error {
+	_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
+	return ErrInvalidCredentials
+}
+
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
-func validateRegistration(email, fullName, password string) error {
+// validEmail expects a normalized email.
+func validEmail(email string) bool {
 	// ParseAddress also accepts "Name <a@b.com>", so require an exact match.
 	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || len(email) > maxEmailBytes || hasControl(email) {
+	return err == nil && addr.Address == email && len(email) <= maxEmailBytes && !hasControl(email)
+}
+
+func validateRegistration(email, fullName, password string) error {
+	if !validEmail(email) {
 		return &ValidationError{Message: "email must be a valid email address"}
 	}
 	if fullName == "" || utf8.RuneCountInString(fullName) > maxNameChars || hasControl(fullName) {

@@ -6,15 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"time"
 
 	"gopay/internal/models"
 	"gopay/internal/repository"
 )
-
-// transferTimeout limits how long a transfer may wait for locks. It is shorter
-// than the server's write timeout, so the client still gets a response.
-const transferTimeout = 10 * time.Second
 
 // TransferRequest describes a transfer. SenderID must come from the verified
 // access token, never from the request body.
@@ -55,17 +50,14 @@ func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (tr
 		return nil, false, &ValidationError{Message: "currency must be " + models.CurrencyINR}
 	}
 	receiverEmail := normalizeEmail(req.ReceiverEmail)
-	if receiverEmail == "" {
-		return nil, false, &ValidationError{Message: "receiver_email is required"}
+	if !validEmail(receiverEmail) {
+		return nil, false, &ValidationError{Message: "receiver_email must be a valid email address"}
 	}
 
 	hash, err := hashTransfer(receiverEmail, req.Amount, req.Currency)
 	if err != nil {
 		return nil, false, err
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
-	defer cancel()
 
 	var receiverID string
 	err = s.tx.WithinTx(ctx, func(repos repository.Repositories) error {

@@ -26,15 +26,20 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
+	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which Cloud Run and
+	// Kubernetes send before stopping a container.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// main only reports failure; run does the work and returns errors, so
 	// its deferred cleanup always executes (os.Exit skips defers).
-	if err := run(logger); err != nil {
+	if err := run(ctx, logger); err != nil {
 		logger.Error("server failed", slog.Any("error", err))
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+func run(ctx context.Context, logger *slog.Logger) error {
 	startedAt := time.Now()
 
 	cfg, err := config.Load()
@@ -45,11 +50,6 @@ func run(logger *slog.Logger) error {
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
-
-	// ctx is cancelled on Ctrl+C (SIGINT) or SIGTERM, which Cloud Run and
-	// Kubernetes send before stopping a container.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	pool, err := database.Connect(ctx, cfg.Database)
 	if err != nil {

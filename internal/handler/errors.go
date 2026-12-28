@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,10 @@ import (
 	"gopay/internal/response"
 	"gopay/internal/service"
 )
+
+// statusClientClosed is the usual non-standard code for a client that
+// disconnected early. Only our logs see it.
+const statusClientClosed = 499
 
 // writeError turns a service error into an HTTP response. Unexpected errors
 // become a generic 500, and c.Error passes the cause to the request log.
@@ -33,6 +38,11 @@ func writeError(c *gin.Context, err error) {
 		response.Error(c, http.StatusUnprocessableEntity, response.CodeInsufficientBalance, "insufficient balance")
 	case errors.Is(err, service.ErrIdempotencyKeyReused):
 		response.Error(c, http.StatusUnprocessableEntity, response.CodeIdempotencyKeyReused, "this Idempotency-Key was already used for a different request")
+	case errors.Is(err, context.Canceled):
+		c.AbortWithStatus(statusClientClosed)
+	case errors.Is(err, context.DeadlineExceeded):
+		_ = c.Error(err)
+		response.Error(c, http.StatusServiceUnavailable, response.CodeTimeout, "the request timed out; please try again")
 	default:
 		_ = c.Error(err)
 		response.InternalError(c)

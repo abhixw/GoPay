@@ -14,6 +14,9 @@ func TestConnectErrors(t *testing.T) {
 		name, url, want string
 	}{
 		{"malformed URL", "postgres://user:s3cret@localhost:notaport/db", "parse DATABASE_URL"},
+		{"unescaped % in password", "postgres://user:s3cret%zz@localhost/db", "parse DATABASE_URL"},
+		{"space in password", "postgres://user:s3cret pass@localhost/db", "DATABASE"},
+		{"bad setting", "postgres://user:s3cret@localhost/db?sslmode=nope", "parse DATABASE_URL"},
 		// Nothing listens on port 1, so the connection is refused.
 		{"unreachable server", "postgres://user:s3cret@127.0.0.1:1/db", "connect to database"},
 	}

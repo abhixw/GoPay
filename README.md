@@ -47,7 +47,7 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` and `IDEMPOTENCY_KEY_REUSED` (422), `INTERNAL_ERROR` (500).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` and `IDEMPOTENCY_KEY_REUSED` (422), `INTERNAL_ERROR` (500), `TIMEOUT` (503).
 
 ### Transfers
 
@@ -119,10 +119,10 @@ go test -race ./...
 go build -o bin/server ./cmd/server
 ```
 
-Integration tests are skipped unless you point them at a database. Each test creates its own schema and drops it afterwards.
+Integration tests are skipped unless you point them at PostgreSQL and Redis. Each database test creates its own schema and drops it afterwards; the Redis test removes its own keys.
 
 ```sh
-TEST_DATABASE_URL="$DATABASE_URL" go test -race ./tests
+TEST_DATABASE_URL="$DATABASE_URL" TEST_REDIS_URL="$REDIS_URL" go test -race ./...
 ```
 
 ## Structure

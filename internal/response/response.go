@@ -24,6 +24,7 @@ const (
 	CodeWalletNotFound       = "WALLET_NOT_FOUND"
 	CodeNotFound             = "NOT_FOUND"
 	CodeMethodNotAllowed     = "METHOD_NOT_ALLOWED"
+	CodeTimeout              = "TIMEOUT"
 	CodeInternal             = "INTERNAL_ERROR"
 )
 

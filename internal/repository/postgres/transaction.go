@@ -52,11 +52,19 @@ func (r *TransactionRepository) GetByID(ctx context.Context, id string) (*models
 
 // ListByWalletID implements repository.TransactionRepository.
 func (r *TransactionRepository) ListByWalletID(ctx context.Context, walletID string, limit, offset int) ([]models.Transaction, error) {
-	// id breaks ties, so pages stay stable when timestamps are equal.
+	// Each half reads only the newest rows from its own index. With a single
+	// "from = $1 OR to = $1", PostgreSQL reads and sorts the whole history.
+	// No row is in both halves, because a wallet cannot pay itself. id breaks
+	// ties, so pages stay stable when timestamps are equal.
 	const query = `
 		SELECT id, type, status, from_wallet_id, to_wallet_id, amount, currency, created_at, updated_at
-		FROM transactions
-		WHERE from_wallet_id = $1 OR to_wallet_id = $1
+		FROM (
+			(SELECT * FROM transactions WHERE from_wallet_id = $1
+			 ORDER BY created_at DESC, id DESC LIMIT $2::bigint + $3::bigint)
+			UNION ALL
+			(SELECT * FROM transactions WHERE to_wallet_id = $1
+			 ORDER BY created_at DESC, id DESC LIMIT $2::bigint + $3::bigint)
+		) AS history
 		ORDER BY created_at DESC, id DESC
 		LIMIT $2 OFFSET $3`
 

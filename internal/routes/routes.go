@@ -4,6 +4,7 @@ package routes
 import (
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -12,8 +13,14 @@ import (
 	"gopay/internal/response"
 )
 
-// maxBodyBytes is plenty for JSON requests.
-const maxBodyBytes = 1 << 20 // 1 MiB
+const (
+	// maxBodyBytes is plenty for JSON requests.
+	maxBodyBytes = 1 << 20 // 1 MiB
+
+	// requestTimeout is shorter than the server's write timeout, so a client
+	// whose request takes too long still gets a response.
+	requestTimeout = 10 * time.Second
+)
 
 // Handlers groups the handlers the router needs.
 type Handlers struct {
@@ -36,7 +43,12 @@ func New(logger *slog.Logger, tokens middleware.TokenValidator, h Handlers) (*gi
 
 	// Order matters. Logger wraps Recovery, so it also logs the 500 that
 	// Recovery produces. Middleware must be added before the routes.
-	router.Use(middleware.Logger(logger), middleware.Recovery(logger), middleware.BodyLimit(maxBodyBytes))
+	router.Use(
+		middleware.Logger(logger),
+		middleware.Recovery(logger),
+		middleware.BodyLimit(maxBodyBytes),
+		middleware.Timeout(requestTimeout),
+	)
 
 	// Without this, a wrong method on a known path returns 404, not 405.
 	router.HandleMethodNotAllowed = true

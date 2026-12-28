@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -142,6 +143,24 @@ func TestTransactionRepository(t *testing.T) {
 	}
 	if ids := list(b, 10, 0); len(ids) != 1 || ids[0] != transfer.ID {
 		t.Errorf("history of b = %v, want transfer", ids)
+	}
+
+	// Money in and out must interleave correctly at every page boundary.
+	for i := range 6 {
+		tx := &models.Transaction{Type: models.TransactionTransfer, FromWalletID: &a, ToWalletID: &b, Amount: 1, Currency: "INR"}
+		if i%3 == 0 {
+			tx.FromWalletID, tx.ToWalletID = &b, &a
+		}
+		if err := repo.Create(ctx, tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, paged := list(a, 100, 0), []string{}
+	for offset := 0; offset < 10; offset += 3 {
+		paged = append(paged, list(a, 3, offset)...)
+	}
+	if len(all) != 8 || !slices.Equal(all, paged) {
+		t.Errorf("pages = %v\nwant    %v", paged, all)
 	}
 
 	missing := missingID

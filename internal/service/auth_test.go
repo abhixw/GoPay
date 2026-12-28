@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,26 @@ func (f *fakeWallets) GetByUserID(_ context.Context, userID, currency string) (*
 		return w, nil
 	}
 	return nil, repository.ErrNotFound
+}
+
+func (f *fakeWallets) LockByIDs(_ context.Context, ids ...string) (map[string]models.Wallet, error) {
+	locked := map[string]models.Wallet{}
+	for _, w := range f.byUser {
+		if slices.Contains(ids, w.ID) {
+			locked[w.ID] = *w
+		}
+	}
+	return locked, f.err
+}
+
+func (f *fakeWallets) AddBalance(_ context.Context, id string, delta int64) (int64, error) {
+	for _, w := range f.byUser {
+		if w.ID == id {
+			w.Balance += delta
+			return w.Balance, f.err
+		}
+	}
+	return 0, repository.ErrNotFound
 }
 
 // fakeTx runs the function without a real transaction. Rollback is covered by

@@ -2,7 +2,9 @@ package cache
 
 import (
 	"context"
+	"crypto/rand"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -122,4 +124,53 @@ func TestInvalidateIgnoresCancelledRequest(t *testing.T) {
 		t.Fatalf("Invalidate() error = %v", err)
 	}
 	expect(t, c, "after invalidation", 0, false)
+}
+
+// The other tests use an in-memory imitation. This one checks the same rules,
+// including the Lua script, against a real Redis server.
+func TestRealRedis(t *testing.T) {
+	url := os.Getenv("TEST_REDIS_URL")
+	if url == "" {
+		t.Skip("TEST_REDIS_URL is not set")
+	}
+	client, err := Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, id := context.Background(), "test-"+rand.Text()
+	t.Cleanup(func() {
+		client.Del(ctx, balanceKey(id), versionKey(id))
+		_ = client.Close()
+	})
+	c := NewBalanceCache(client, 300*time.Millisecond)
+
+	get := func(what string, want int64, wantFound bool) string {
+		t.Helper()
+		got, version, found, err := c.Get(ctx, id)
+		if err != nil || got != want || found != wantFound {
+			t.Fatalf("%s: Get() = %d, %v, %v; want %d, %v", what, got, found, err, want, wantFound)
+		}
+		return version
+	}
+	put := func(balance int64, version string) {
+		t.Helper()
+		if err := c.Set(ctx, id, balance, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	old := get("empty", 0, false)
+	if err := c.Invalidate(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	put(100, old)
+	current := get("late write is refused", 0, false)
+	put(math.MaxInt64, current)
+	get("hit", math.MaxInt64, true)
+	time.Sleep(400 * time.Millisecond)
+	put(60, get("expired", 0, false))
+	if err := c.Invalidate(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	get("invalidated", 0, false)
 }

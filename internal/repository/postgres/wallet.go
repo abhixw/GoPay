@@ -117,9 +117,11 @@ func (r *WalletRepository) LockByIDs(ctx context.Context, ids ...string) (map[st
 
 // AddBalance implements repository.WalletRepository.
 func (r *WalletRepository) AddBalance(ctx context.Context, id string, delta int64) (int64, error) {
+	// now() is when the transaction began, which can be before another change
+	// that this one waited for. clock_timestamp() is the actual time.
 	const query = `
 		UPDATE wallets
-		SET balance = balance + $2, updated_at = now()
+		SET balance = balance + $2, updated_at = clock_timestamp()
 		WHERE id = $1
 		RETURNING balance`
 
