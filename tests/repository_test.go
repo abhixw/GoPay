@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -164,6 +163,8 @@ func TestTransactionRepository(t *testing.T) {
 	wantErr(t, "unknown status", repo.UpdateStatus(ctx, deposit.ID, "lost"), repository.ErrInvalidData)
 }
 
+func hoursFromNow(hours int) time.Time { return time.Now().Add(time.Duration(hours) * time.Hour) }
+
 func TestIdempotencyRepository(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -171,30 +172,31 @@ func TestIdempotencyRepository(t *testing.T) {
 	repo := postgres.NewIdempotencyRepository(db)
 	user := createUser(t, db, "a@example.com")
 	other := createUser(t, db, "b@example.com")
+	wallet := createWallet(t, db, user.ID, "INR").ID
 
-	newKey := func(userID, key string, ttl time.Duration) *models.IdempotencyKey {
-		return &models.IdempotencyKey{UserID: userID, Key: key, RequestHash: "hash", ExpiresAt: time.Now().Add(ttl)}
+	// claim stores a key together with the transaction it belongs to.
+	claim := func(key *models.IdempotencyKey) error {
+		return postgres.NewTransactor(db).WithinTx(ctx, func(r repository.Repositories) error {
+			if err := r.Idempotency.Create(ctx, key); err != nil {
+				return err
+			}
+			return r.Transactions.Create(ctx, &models.Transaction{ID: key.TransactionID, Type: models.TransactionDeposit, ToWalletID: &wallet, Amount: 1, Currency: "INR"})
+		})
 	}
-	if err := repo.Create(ctx, newKey(user.ID, "k1", time.Hour)); err != nil {
-		t.Fatalf("Create() error = %v", err)
+
+	k1 := newKey(user.ID, "k1", 1)
+	if err := claim(k1); err != nil {
+		t.Fatalf("claim: %v", err)
 	}
-	wantErr(t, "same key", repo.Create(ctx, newKey(user.ID, "k1", time.Hour)), repository.ErrAlreadyExists)
-	if err := repo.Create(ctx, newKey(other.ID, "k1", -time.Hour)); err != nil {
+	wantErr(t, "same key", claim(newKey(user.ID, "k1", 1)), repository.ErrAlreadyExists)
+	if err := claim(newKey(other.ID, "k1", -1)); err != nil {
 		t.Errorf("another user could not use the same key: %v", err)
 	}
 
 	got, err := repo.Get(ctx, user.ID, "k1")
-	if err != nil || got.ResponseStatus != nil || got.ResponseBody != nil {
-		t.Fatalf("Get() = %+v, %v; want no response yet", got, err)
+	if err != nil || got.TransactionID != k1.TransactionID || got.RequestHash != "hash" {
+		t.Errorf("Get() = %+v, %v; want transaction %s", got, err, k1.TransactionID)
 	}
-	if err := repo.SaveResponse(ctx, user.ID, "k1", 201, json.RawMessage(`{"id": 1}`)); err != nil {
-		t.Fatalf("SaveResponse() error = %v", err)
-	}
-	got, err = repo.Get(ctx, user.ID, "k1")
-	if err != nil || got.ResponseStatus == nil || *got.ResponseStatus != 201 || string(got.ResponseBody) != `{"id": 1}` {
-		t.Errorf("Get() after save = %+v, %v", got, err)
-	}
-	wantErr(t, "save missing", repo.SaveResponse(ctx, user.ID, "nope", 200, json.RawMessage(`{}`)), repository.ErrNotFound)
 
 	if n, err := repo.DeleteExpired(ctx); err != nil || n != 1 {
 		t.Errorf("DeleteExpired() = %d, %v; want 1", n, err)

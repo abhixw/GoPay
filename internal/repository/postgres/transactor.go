@@ -30,6 +30,7 @@ func (t *Transactor) WithinTx(ctx context.Context, fn func(repository.Repositori
 			Wallets:      NewWalletRepository(tx),
 			Transactions: NewTransactionRepository(tx),
 			Ledger:       NewLedgerRepository(tx),
+			Idempotency:  NewIdempotencyRepository(tx),
 		})
 	})
 	return wrapError("transaction", err)

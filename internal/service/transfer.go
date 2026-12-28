@@ -18,10 +18,11 @@ const transferTimeout = 10 * time.Second
 // TransferRequest describes a transfer. SenderID must come from the verified
 // access token, never from the request body.
 type TransferRequest struct {
-	SenderID      string
-	ReceiverEmail string
-	Amount        int64 // Minor units.
-	Currency      string
+	IdempotencyKey string
+	SenderID       string
+	ReceiverEmail  string
+	Amount         int64 // Minor units.
+	Currency       string
 }
 
 // TransferService moves money between users.
@@ -35,35 +36,55 @@ func NewTransferService(tx repository.Transactor) *TransferService {
 }
 
 // Transfer moves money from the sender to the receiver. The debit, the credit,
-// the transaction and its ledger entries are all saved, or none of them are.
-func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (*models.Transaction, error) {
+// the transaction, its ledger entries and the idempotency key are all saved, or
+// none of them are.
+//
+// If the sender already completed this request with the same key, no money
+// moves and Transfer returns the original transaction with replayed = true.
+func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (transfer *models.Transaction, replayed bool, err error) {
+	if err := validateIdempotencyKey(req.IdempotencyKey); err != nil {
+		return nil, false, err
+	}
 	if req.Amount <= 0 {
-		return nil, &ValidationError{Message: "amount must be greater than zero"}
+		return nil, false, &ValidationError{Message: "amount must be greater than zero"}
 	}
 	if req.Currency != models.CurrencyINR {
-		return nil, &ValidationError{Message: "currency must be " + models.CurrencyINR}
+		return nil, false, &ValidationError{Message: "currency must be " + models.CurrencyINR}
 	}
 	receiverEmail := normalizeEmail(req.ReceiverEmail)
 	if receiverEmail == "" {
-		return nil, &ValidationError{Message: "receiver_email is required"}
+		return nil, false, &ValidationError{Message: "receiver_email is required"}
+	}
+
+	hash, err := hashTransfer(receiverEmail, req.Amount, req.Currency)
+	if err != nil {
+		return nil, false, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
 	defer cancel()
 
-	var transfer *models.Transaction
-	err := s.tx.WithinTx(ctx, func(repos repository.Repositories) error {
+	err = s.tx.WithinTx(ctx, func(repos repository.Repositories) error {
+		id, original, err := claimKey(ctx, repos, req.SenderID, req.IdempotencyKey, hash)
+		if err != nil {
+			return err
+		}
+		if original != nil {
+			transfer, replayed = original, true
+			return nil
+		}
+
 		senderWalletID, receiverWalletID, err := findWallets(ctx, repos, req.SenderID, receiverEmail, req.Currency)
 		if err != nil {
 			return err
 		}
-		transfer, err = move(ctx, repos, senderWalletID, receiverWalletID, req.Amount, req.Currency)
+		transfer, err = move(ctx, repos, id, senderWalletID, receiverWalletID, req.Amount, req.Currency)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("transfer: %w", err)
+		return nil, false, fmt.Errorf("transfer: %w", err)
 	}
-	return transfer, nil
+	return transfer, replayed, nil
 }
 
 // findWallets returns only IDs. Balances read here would not be locked yet, so
@@ -99,7 +120,7 @@ func findWallets(ctx context.Context, repos repository.Repositories, senderID, r
 
 // move locks both wallets, checks the balance and records the transfer. It
 // must run inside a transaction.
-func move(ctx context.Context, repos repository.Repositories, fromID, toID string, amount int64, currency string) (*models.Transaction, error) {
+func move(ctx context.Context, repos repository.Repositories, id, fromID, toID string, amount int64, currency string) (*models.Transaction, error) {
 	// From here until commit or rollback, no other transfer can change either
 	// balance, so the check below stays true.
 	wallets, err := repos.Wallets.LockByIDs(ctx, fromID, toID)
@@ -114,6 +135,7 @@ func move(ctx context.Context, repos repository.Repositories, fromID, toID strin
 	}
 
 	transfer := &models.Transaction{
+		ID:           id,
 		Type:         models.TransactionTransfer,
 		Status:       models.StatusCompleted, // Becomes visible only on commit.
 		FromWalletID: &fromID,

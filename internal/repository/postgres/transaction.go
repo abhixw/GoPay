@@ -27,11 +27,11 @@ func (r *TransactionRepository) Create(ctx context.Context, tx *models.Transacti
 		tx.Status = models.StatusPending
 	}
 	const query = `
-		INSERT INTO transactions (type, status, from_wallet_id, to_wallet_id, amount, currency)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO transactions (id, type, status, from_wallet_id, to_wallet_id, amount, currency)
+		VALUES (COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7)
 		RETURNING id, created_at, updated_at`
 
-	err := r.db.QueryRow(ctx, query, tx.Type, tx.Status, tx.FromWalletID, tx.ToWalletID, tx.Amount, tx.Currency).
+	err := r.db.QueryRow(ctx, query, tx.ID, tx.Type, tx.Status, tx.FromWalletID, tx.ToWalletID, tx.Amount, tx.Currency).
 		Scan(&tx.ID, &tx.CreatedAt, &tx.UpdatedAt)
 	return wrapError("create transaction", err)
 }

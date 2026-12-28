@@ -56,7 +56,12 @@ func (b *syncBuffer) String() string {
 // newAPI wires the real application to a new database schema.
 func newAPI(t *testing.T) *api {
 	t.Helper()
-	db := newDB(t)
+	return newAPIOn(t, newDB(t))
+}
+
+// newAPIOn wires the application to an existing database.
+func newAPIOn(t *testing.T, db *pgxpool.Pool) *api {
+	t.Helper()
 	users := postgres.NewUserRepository(db)
 	tokens := auth.NewTokenManager(jwtSecret, time.Minute)
 	authService, err := service.NewAuthService(users, postgres.NewTransactor(db), tokens, bcrypt.MinCost)
@@ -86,10 +91,17 @@ type reply struct {
 
 func (a *api) do(method, path, authorization, body string) reply {
 	a.t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	header := http.Header{}
 	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
+		header.Set("Authorization", authorization)
 	}
+	return a.send(method, path, header, body)
+}
+
+func (a *api) send(method, path string, header http.Header, body string) reply {
+	a.t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header = header
 	rec := httptest.NewRecorder()
 	a.router.ServeHTTP(rec, req)
 	r := reply{status: rec.Code, header: rec.Header(), raw: rec.Body.String()}

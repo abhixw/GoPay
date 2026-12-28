@@ -14,7 +14,7 @@ import (
 
 // Transferrer is what TransferHandler needs from the service layer.
 type Transferrer interface {
-	Transfer(ctx context.Context, req service.TransferRequest) (*models.Transaction, error)
+	Transfer(ctx context.Context, req service.TransferRequest) (transfer *models.Transaction, replayed bool, err error)
 }
 
 // TransferHandler serves money transfers.
@@ -41,21 +41,31 @@ type transferResponse struct {
 	CreatedAt time.Time                `json:"created_at"`
 }
 
-// Create handles POST /api/v1/transfers.
+// Create handles POST /api/v1/transfers. A replayed response is the same as the
+// original, plus an Idempotency-Replayed header.
 func (h *TransferHandler) Create(c *gin.Context) {
+	keys := c.Request.Header.Values("Idempotency-Key")
+	if len(keys) > 1 {
+		writeError(c, &service.ValidationError{Message: "send only one Idempotency-Key header"})
+		return
+	}
 	var req transferRequest
 	if !bindJSON(c, &req) {
 		return
 	}
-	transfer, err := h.transfers.Transfer(c.Request.Context(), service.TransferRequest{
-		SenderID:      middleware.UserID(c),
-		ReceiverEmail: req.ReceiverEmail,
-		Amount:        req.Amount,
-		Currency:      req.Currency,
+	transfer, replayed, err := h.transfers.Transfer(c.Request.Context(), service.TransferRequest{
+		IdempotencyKey: c.GetHeader("Idempotency-Key"),
+		SenderID:       middleware.UserID(c),
+		ReceiverEmail:  req.ReceiverEmail,
+		Amount:         req.Amount,
+		Currency:       req.Currency,
 	})
 	if err != nil {
 		writeError(c, err)
 		return
+	}
+	if replayed {
+		c.Header("Idempotency-Replayed", "true")
 	}
 	response.Created(c, transferResponse{
 		ID:        transfer.ID,

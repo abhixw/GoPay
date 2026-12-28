@@ -47,13 +47,22 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` (422), `INTERNAL_ERROR` (500).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` and `IDEMPOTENCY_KEY_REUSED` (422), `INTERNAL_ERROR` (500).
 
 ### Transfers
 
 The debit, credit, transaction and ledger entries are saved in one database transaction. Both wallets are locked in ID order first, so simultaneous transfers cannot overspend or deadlock. `ledger_entries` is append-only, and a wallet's balance always equals the sum of its entries.
 
-**Retrying a transfer sends the money again.** Idempotency keys are not implemented yet.
+Every transfer needs an `Idempotency-Key` header, such as a new UUID. Create one key per payment, and send the same key when retrying it:
+
+| Situation | Result |
+| --- | --- |
+| Same key, same request | The original response, with `Idempotency-Replayed: true`. No money moves |
+| Same key, different request | 422 `IDEMPOTENCY_KEY_REUSED` |
+| The earlier attempt failed | Nothing was saved, so the transfer is attempted again |
+| Timeout or lost connection | The outcome is unknown: retry with the same key |
+
+Keys belong to one user and are remembered for at least 24 hours. Nothing deletes expired keys yet.
 
 To add test money locally:
 

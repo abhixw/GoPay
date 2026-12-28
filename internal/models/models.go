@@ -1,10 +1,7 @@
 // Package models holds the domain types shared across layers.
 package models
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
 // User is a GoPay customer.
 type User struct {
@@ -69,14 +66,13 @@ type LedgerEntry struct {
 	CreatedAt     time.Time
 }
 
-// IdempotencyKey remembers the response to a request, so a client can retry
-// it safely.
+// IdempotencyKey remembers which transaction a request produced, so a client
+// can retry the request safely.
 type IdempotencyKey struct {
-	UserID         string
-	Key            string
-	RequestHash    string
-	ResponseStatus *int            // Nil until the request completes.
-	ResponseBody   json.RawMessage // Nil until the request completes.
-	CreatedAt      time.Time
-	ExpiresAt      time.Time
+	UserID        string
+	Key           string
+	RequestHash   string
+	TransactionID string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
 }

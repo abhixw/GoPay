@@ -2,7 +2,9 @@ package tests
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -55,9 +57,15 @@ func (a *api) expectBalances(name string, want map[string]int64) {
 	}
 }
 
+// transfer uses a new idempotency key each time.
 func (a *api) transfer(authz, receiver string, amount int64) reply {
 	a.t.Helper()
-	return a.do("POST", transferPath, authz, fmt.Sprintf(`{"receiver_email":%q,"amount":%d,"currency":"INR"}`, receiver, amount))
+	return a.transferRaw(authz, rand.Text(), fmt.Sprintf(`{"receiver_email":%q,"amount":%d,"currency":"INR"}`, receiver, amount))
+}
+
+func (a *api) transferRaw(authz, key, body string) reply {
+	a.t.Helper()
+	return a.send("POST", transferPath, http.Header{"Authorization": {authz}, "Idempotency-Key": {key}}, body)
 }
 
 // checkLedger verifies the accounting rules that must always hold.
@@ -151,11 +159,11 @@ func TestTransferRejections(t *testing.T) {
 		"missing currency": `"amount":1`,
 		"other currency":   `"amount":1,"currency":"USD"`,
 	} {
-		a.expect(name, a.do("POST", transferPath, asha, `{"receiver_email":"bob@example.com",`+fields+`}`), 400, "VALIDATION_ERROR")
+		a.expect(name, a.transferRaw(asha, rand.Text(), `{"receiver_email":"bob@example.com",`+fields+`}`), 400, "VALIDATION_ERROR")
 	}
 
 	// A sender in the body is ignored: the token decides who pays.
-	a.expect("spoofed sender", a.do("POST", transferPath, bob,
+	a.expect("spoofed sender", a.transferRaw(bob, rand.Text(),
 		`{"sender_id":"`+ashaID+`","receiver_email":"asha@example.com","amount":1,"currency":"INR"}`), 422, "INSUFFICIENT_BALANCE")
 
 	a.expectBalances("after rejections", map[string]int64{ashaID: 10000, bobID: 0})

@@ -4,7 +4,6 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"gopay/internal/models"
@@ -24,6 +23,7 @@ type Repositories struct {
 	Wallets      WalletRepository
 	Transactions TransactionRepository
 	Ledger       LedgerRepository
+	Idempotency  IdempotencyRepository
 }
 
 // Transactor makes several repository calls succeed or fail together.
@@ -63,7 +63,7 @@ type WalletRepository interface {
 // changes wallet balances.
 type TransactionRepository interface {
 	// Create inserts tx and fills in its ID and timestamps. An empty Status
-	// means pending.
+	// means pending, and an empty ID means a new random one.
 	Create(ctx context.Context, tx *models.Transaction) error
 	GetByID(ctx context.Context, id string) (*models.Transaction, error)
 	// ListByWalletID returns money in and out of a wallet, newest first.
@@ -79,12 +79,14 @@ type LedgerRepository interface {
 
 // IdempotencyRepository stores idempotency keys.
 type IdempotencyRepository interface {
-	// Create claims a key. It returns ErrAlreadyExists if the user already
-	// has it, including when it has expired but not been deleted yet.
+	// Create claims a key and fills in the TransactionID to use. It must run
+	// in the same database transaction that creates that transaction.
+	//
+	// It returns ErrAlreadyExists if the user already has the key, even if it
+	// has expired but not been deleted yet. If another database transaction is
+	// claiming the same key, Create waits for it to finish.
 	Create(ctx context.Context, key *models.IdempotencyKey) error
 	Get(ctx context.Context, userID, key string) (*models.IdempotencyKey, error)
-	// SaveResponse stores the result to replay when the request is retried.
-	SaveResponse(ctx context.Context, userID, key string, status int, body json.RawMessage) error
 	// DeleteExpired removes expired keys and returns how many there were.
 	DeleteExpired(ctx context.Context) (int64, error)
 }

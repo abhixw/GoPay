@@ -31,6 +31,8 @@ func writeError(c *gin.Context, err error) {
 		response.Error(c, http.StatusBadRequest, response.CodeSameWallet, "you cannot transfer money to yourself")
 	case errors.Is(err, service.ErrInsufficientBalance):
 		response.Error(c, http.StatusUnprocessableEntity, response.CodeInsufficientBalance, "insufficient balance")
+	case errors.Is(err, service.ErrIdempotencyKeyReused):
+		response.Error(c, http.StatusUnprocessableEntity, response.CodeIdempotencyKeyReused, "this Idempotency-Key was already used for a different request")
 	default:
 		_ = c.Error(err)
 		response.InternalError(c)

@@ -10,20 +10,21 @@ import (
 // Machine-readable error codes. Clients should branch on these, not on the
 // human-readable message.
 const (
-	CodeInvalidRequest      = "INVALID_REQUEST"
-	CodeValidation          = "VALIDATION_ERROR"
-	CodeUnauthorized        = "UNAUTHORIZED"
-	CodeTokenExpired        = "TOKEN_EXPIRED"
-	CodeInvalidCredentials  = "INVALID_CREDENTIALS"
-	CodeEmailTaken          = "EMAIL_TAKEN"
-	CodeTooLarge            = "REQUEST_TOO_LARGE"
-	CodeReceiverNotFound    = "RECEIVER_NOT_FOUND"
-	CodeSameWallet          = "SAME_WALLET"
-	CodeInsufficientBalance = "INSUFFICIENT_BALANCE"
-	CodeWalletNotFound      = "WALLET_NOT_FOUND"
-	CodeNotFound            = "NOT_FOUND"
-	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
-	CodeInternal            = "INTERNAL_ERROR"
+	CodeInvalidRequest       = "INVALID_REQUEST"
+	CodeValidation           = "VALIDATION_ERROR"
+	CodeUnauthorized         = "UNAUTHORIZED"
+	CodeTokenExpired         = "TOKEN_EXPIRED"
+	CodeInvalidCredentials   = "INVALID_CREDENTIALS"
+	CodeEmailTaken           = "EMAIL_TAKEN"
+	CodeTooLarge             = "REQUEST_TOO_LARGE"
+	CodeReceiverNotFound     = "RECEIVER_NOT_FOUND"
+	CodeSameWallet           = "SAME_WALLET"
+	CodeInsufficientBalance  = "INSUFFICIENT_BALANCE"
+	CodeIdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED"
+	CodeWalletNotFound       = "WALLET_NOT_FOUND"
+	CodeNotFound             = "NOT_FOUND"
+	CodeMethodNotAllowed     = "METHOD_NOT_ALLOWED"
+	CodeInternal             = "INTERNAL_ERROR"
 )
 
 // Body is the envelope around every response. Data is set on success and
