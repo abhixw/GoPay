@@ -8,11 +8,12 @@ import (
 
 // User is a GoPay customer.
 type User struct {
-	ID        string
-	Email     string
-	FullName  string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           string
+	Email        string
+	FullName     string
+	PasswordHash string `json:"-"` // bcrypt hash: never log or return it.
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // Wallet holds one user's balance in one currency.

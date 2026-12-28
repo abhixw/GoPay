@@ -23,7 +23,7 @@ func wantErr(t *testing.T, what string, got, want error) {
 
 func createUser(t *testing.T, db postgres.DB, email string) *models.User {
 	t.Helper()
-	user := &models.User{Email: email, FullName: "Test User"}
+	user := &models.User{Email: email, FullName: "Test User", PasswordHash: "hash"}
 	if err := postgres.NewUserRepository(db).Create(context.Background(), user); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
@@ -59,8 +59,9 @@ func TestUserRepository(t *testing.T) {
 	wantErr(t, "missing ID", err, repository.ErrNotFound)
 	_, err = repo.GetByEmail(ctx, "nobody@example.com")
 	wantErr(t, "missing email", err, repository.ErrNotFound)
-	wantErr(t, "duplicate email", repo.Create(ctx, &models.User{Email: "ASHA@example.com", FullName: "Copy"}), repository.ErrAlreadyExists)
-	wantErr(t, "empty email", repo.Create(ctx, &models.User{FullName: "No Email"}), repository.ErrInvalidData)
+	wantErr(t, "duplicate email", repo.Create(ctx, &models.User{Email: "ASHA@example.com", FullName: "Copy", PasswordHash: "hash"}), repository.ErrAlreadyExists)
+	wantErr(t, "no password hash", repo.Create(ctx, &models.User{Email: "c@example.com", FullName: "C"}), repository.ErrInvalidData)
+	wantErr(t, "empty email", repo.Create(ctx, &models.User{FullName: "No Email", PasswordHash: "hash"}), repository.ErrInvalidData)
 }
 
 func TestWalletRepository(t *testing.T) {

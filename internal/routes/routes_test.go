@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"gopay/internal/auth"
 	"gopay/internal/handler"
 	"gopay/internal/response"
 	"gopay/internal/service"
@@ -24,7 +25,7 @@ func newTestRouter(t *testing.T) (*gin.Engine, *bytes.Buffer) {
 	gin.SetMode(gin.TestMode)
 
 	var logs bytes.Buffer
-	router, err := New(slog.New(slog.NewJSONHandler(&logs, nil)), Handlers{
+	router, err := New(slog.New(slog.NewJSONHandler(&logs, nil)), auth.NewTokenManager("test", time.Minute), Handlers{
 		Health: handler.NewHealthHandler(service.NewHealthService("gopay", "test")),
 		Status: handler.NewStatusHandler(service.NewStatusService("gopay", "test", time.Now())),
 	})
@@ -53,6 +54,7 @@ func TestRouter(t *testing.T) {
 		{"unknown path", http.MethodGet, "/nope", http.StatusNotFound, response.CodeNotFound},
 		{"status without version prefix", http.MethodGet, "/status", http.StatusNotFound, response.CodeNotFound},
 		{"wrong method", http.MethodPost, "/health", http.StatusMethodNotAllowed, response.CodeMethodNotAllowed},
+		{"protected without token", http.MethodGet, "/api/v1/users/me", http.StatusUnauthorized, response.CodeUnauthorized},
 		{"panic", http.MethodGet, "/panic", http.StatusInternalServerError, response.CodeInternal},
 	}
 

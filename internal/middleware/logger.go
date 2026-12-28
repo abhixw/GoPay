@@ -23,12 +23,16 @@ func Logger(logger *slog.Logger) gin.HandlerFunc {
 			level = slog.LevelError
 		}
 
-		logger.LogAttrs(c.Request.Context(), level, "request",
+		attrs := []slog.Attr{
 			slog.String("method", c.Request.Method),
 			slog.String("path", c.Request.URL.Path),
 			slog.Int("status", status),
 			slog.Duration("duration", time.Since(start)),
 			slog.String("client_ip", c.ClientIP()),
-		)
+		}
+		if len(c.Errors) > 0 { // Added by handlers through c.Error.
+			attrs = append(attrs, slog.String("error", c.Errors.String()))
+		}
+		logger.LogAttrs(c.Request.Context(), level, "request", attrs...)
 	}
 }

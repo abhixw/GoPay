@@ -7,11 +7,13 @@ import (
 
 func TestLoad(t *testing.T) {
 	const dbURL = "postgres://localhost/gopay"
+	const secret = "0123456789abcdef0123456789abcdef"
+	defaultAuth := Auth{JWTSecret: secret, TokenTTL: 15 * time.Minute}
 	defaultDB := Database{
 		URL: dbURL, MaxConns: 10, MinConns: 2,
 		MaxConnLifetime: time.Hour, MaxConnIdleTime: 30 * time.Minute, ConnectTimeout: 5 * time.Second,
 	}
-	defaults := Config{AppName: "gopay", Env: EnvDevelopment, Port: "8080", ShutdownTimeout: 10 * time.Second, Database: defaultDB}
+	defaults := Config{AppName: "gopay", Env: EnvDevelopment, Port: "8080", ShutdownTimeout: 10 * time.Second, Database: defaultDB, Auth: defaultAuth}
 
 	tests := []struct {
 		name    string
@@ -23,7 +25,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "overrides",
 			env:  map[string]string{"APP_NAME": "pay", "APP_ENV": "production", "PORT": "9090", "SHUTDOWN_TIMEOUT": "3s"},
-			want: Config{AppName: "pay", Env: EnvProduction, Port: "9090", ShutdownTimeout: 3 * time.Second, Database: defaultDB},
+			want: Config{AppName: "pay", Env: EnvProduction, Port: "9090", ShutdownTimeout: 3 * time.Second, Database: defaultDB, Auth: defaultAuth},
 		},
 		{name: "unknown environment", env: map[string]string{"APP_ENV": "prod"}, wantErr: true},
 		{name: "port not a number", env: map[string]string{"PORT": "abc"}, wantErr: true},
@@ -39,8 +41,12 @@ func TestLoad(t *testing.T) {
 			want: Config{
 				AppName: "gopay", Env: EnvDevelopment, Port: "8080", ShutdownTimeout: 10 * time.Second,
 				Database: Database{URL: dbURL, MaxConns: 4, MaxConnLifetime: time.Minute, MaxConnIdleTime: 2 * time.Minute, ConnectTimeout: 3 * time.Second},
+				Auth:     defaultAuth,
 			},
 		},
+		{name: "missing JWT secret", env: map[string]string{"JWT_SECRET": ""}, wantErr: true},
+		{name: "short JWT secret", env: map[string]string{"JWT_SECRET": secret[1:]}, wantErr: true},
+		{name: "zero token lifetime", env: map[string]string{"JWT_ACCESS_TTL": "0s"}, wantErr: true},
 		{name: "missing database URL", env: map[string]string{"DATABASE_URL": ""}, wantErr: true},
 		{name: "zero max connections", env: map[string]string{"DB_MAX_CONNS": "0", "DB_MIN_CONNS": "0"}, wantErr: true},
 		{name: "min above max connections", env: map[string]string{"DB_MAX_CONNS": "2", "DB_MIN_CONNS": "3"}, wantErr: true},
@@ -52,11 +58,12 @@ func TestLoad(t *testing.T) {
 			// Clear variables that may be set in the developer's shell.
 			for _, key := range []string{
 				"APP_NAME", "APP_ENV", "PORT", "SHUTDOWN_TIMEOUT", "DB_MAX_CONNS", "DB_MIN_CONNS",
-				"DB_MAX_CONN_LIFETIME", "DB_MAX_CONN_IDLE_TIME", "DB_CONNECT_TIMEOUT",
+				"DB_MAX_CONN_LIFETIME", "DB_MAX_CONN_IDLE_TIME", "DB_CONNECT_TIMEOUT", "JWT_ACCESS_TTL",
 			} {
 				t.Setenv(key, "")
 			}
 			t.Setenv("DATABASE_URL", dbURL)
+			t.Setenv("JWT_SECRET", secret)
 			for key, value := range tt.env {
 				t.Setenv(key, value)
 			}

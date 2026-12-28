@@ -10,9 +10,16 @@ import (
 // Machine-readable error codes. Clients should branch on these, not on the
 // human-readable message.
 const (
-	CodeNotFound         = "NOT_FOUND"
-	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-	CodeInternal         = "INTERNAL_ERROR"
+	CodeInvalidRequest     = "INVALID_REQUEST"
+	CodeValidation         = "VALIDATION_ERROR"
+	CodeUnauthorized       = "UNAUTHORIZED"
+	CodeTokenExpired       = "TOKEN_EXPIRED"
+	CodeInvalidCredentials = "INVALID_CREDENTIALS"
+	CodeEmailTaken         = "EMAIL_TAKEN"
+	CodeTooLarge           = "REQUEST_TOO_LARGE"
+	CodeNotFound           = "NOT_FOUND"
+	CodeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+	CodeInternal           = "INTERNAL_ERROR"
 )
 
 // Body is the envelope around every response. Data is set on success and
@@ -34,9 +41,20 @@ func OK(c *gin.Context, data any) {
 	c.JSON(http.StatusOK, Body{Success: true, Data: data})
 }
 
+// Created sends 201 with the new resource.
+func Created(c *gin.Context, data any) {
+	c.JSON(http.StatusCreated, Body{Success: true, Data: data})
+}
+
 // Error sends a failure and stops any handlers that have not run yet.
 func Error(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, Body{Error: &ErrorBody{Code: code, Message: message}})
+}
+
+// Unauthorized sends 401 with the header HTTP requires alongside it.
+func Unauthorized(c *gin.Context, code, message string) {
+	c.Header("WWW-Authenticate", "Bearer")
+	Error(c, http.StatusUnauthorized, code, message)
 }
 
 // NotFound sends 404.

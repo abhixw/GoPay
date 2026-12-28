@@ -27,7 +27,7 @@ func run(args []string) error {
 		return errors.New(usage)
 	}
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadDatabase()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -35,7 +35,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.Connect(ctx, cfg.Database)
+	pool, err := database.Connect(ctx, cfg)
 	if err != nil {
 		return err
 	}

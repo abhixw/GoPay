@@ -22,7 +22,17 @@ type Config struct {
 	Port            string
 	ShutdownTimeout time.Duration
 	Database        Database
+	Auth            Auth
 }
+
+// Auth holds the access token settings.
+type Auth struct {
+	JWTSecret string // Never log it.
+	TokenTTL  time.Duration
+}
+
+// minJWTSecretBytes matches the output size of HMAC-SHA256.
+const minJWTSecretBytes = 32
 
 // Database holds the PostgreSQL connection and pool settings.
 type Database struct {
@@ -54,14 +64,32 @@ func Load() (Config, error) {
 	if cfg.ShutdownTimeout, err = getDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
 		return Config{}, err
 	}
-	if cfg.Database, err = loadDatabase(); err != nil {
+	if cfg.Database, err = LoadDatabase(); err != nil {
+		return Config{}, err
+	}
+
+	if cfg.Auth, err = loadAuth(); err != nil {
 		return Config{}, err
 	}
 
 	return cfg, nil
 }
 
-func loadDatabase() (Database, error) {
+func loadAuth() (Auth, error) {
+	secret := os.Getenv("JWT_SECRET")
+	if len(secret) < minJWTSecretBytes {
+		return Auth{}, fmt.Errorf("JWT_SECRET is required and must be at least %d bytes", minJWTSecretBytes)
+	}
+	ttl, err := getDuration("JWT_ACCESS_TTL", 15*time.Minute)
+	if err != nil {
+		return Auth{}, err
+	}
+	return Auth{JWTSecret: secret, TokenTTL: ttl}, nil
+}
+
+// LoadDatabase reads only the database settings, for tools such as migrate
+// that should not need the application's other secrets.
+func LoadDatabase() (Database, error) {
 	db := Database{URL: os.Getenv("DATABASE_URL")}
 	if db.URL == "" {
 		return Database{}, errors.New("DATABASE_URL is required")

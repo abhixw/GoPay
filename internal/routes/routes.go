@@ -12,14 +12,19 @@ import (
 	"gopay/internal/response"
 )
 
+// maxBodyBytes is plenty for JSON requests.
+const maxBodyBytes = 1 << 20 // 1 MiB
+
 // Handlers groups the handlers the router needs.
 type Handlers struct {
 	Health *handler.HealthHandler
 	Status *handler.StatusHandler
+	Auth   *handler.AuthHandler
+	User   *handler.UserHandler
 }
 
 // New builds the router with global middleware and all routes registered.
-func New(logger *slog.Logger, h Handlers) (*gin.Engine, error) {
+func New(logger *slog.Logger, tokens middleware.TokenValidator, h Handlers) (*gin.Engine, error) {
 	router := gin.New()
 
 	// Gin trusts every proxy by default, which lets clients spoof their IP.
@@ -29,7 +34,7 @@ func New(logger *slog.Logger, h Handlers) (*gin.Engine, error) {
 
 	// Order matters. Logger wraps Recovery, so it also logs the 500 that
 	// Recovery produces. Middleware must be added before the routes.
-	router.Use(middleware.Logger(logger), middleware.Recovery(logger))
+	router.Use(middleware.Logger(logger), middleware.Recovery(logger), middleware.BodyLimit(maxBodyBytes))
 
 	// Without this, a wrong method on a known path returns 404, not 405.
 	router.HandleMethodNotAllowed = true
@@ -40,6 +45,12 @@ func New(logger *slog.Logger, h Handlers) (*gin.Engine, error) {
 
 	v1 := router.Group("/api/v1")
 	v1.GET("/status", h.Status.Get)
+	v1.POST("/auth/register", h.Auth.Register)
+	v1.POST("/auth/login", h.Auth.Login)
+
+	// Everything in this group needs a valid access token.
+	protected := v1.Group("", middleware.RequireAuth(tokens))
+	protected.GET("/users/me", h.User.Me)
 
 	return router, nil
 }

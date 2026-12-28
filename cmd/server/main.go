@@ -13,9 +13,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"gopay/internal/auth"
 	"gopay/internal/config"
 	"gopay/internal/database"
 	"gopay/internal/handler"
+	"gopay/internal/repository/postgres"
 	"gopay/internal/routes"
 	"gopay/internal/service"
 )
@@ -56,9 +58,18 @@ func run(logger *slog.Logger) error {
 	logger.Info("database connected")
 
 	// Dependency injection: build each layer and pass it to the next.
-	router, err := routes.New(logger, routes.Handlers{
+	users := postgres.NewUserRepository(pool)
+	tokens := auth.NewTokenManager(cfg.Auth.JWTSecret, cfg.Auth.TokenTTL)
+	authService, err := service.NewAuthService(users, tokens, service.PasswordCost)
+	if err != nil {
+		return fmt.Errorf("create auth service: %w", err)
+	}
+
+	router, err := routes.New(logger, tokens, routes.Handlers{
 		Health: handler.NewHealthHandler(service.NewHealthService(cfg.AppName, cfg.Env)),
 		Status: handler.NewStatusHandler(service.NewStatusService(cfg.AppName, cfg.Env, startedAt)),
+		Auth:   handler.NewAuthHandler(authService),
+		User:   handler.NewUserHandler(service.NewUserService(users)),
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

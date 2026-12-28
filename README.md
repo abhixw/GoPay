@@ -2,7 +2,7 @@
 
 A cloud-native payment backend written in Go with the Gin framework.
 
-**Status:** HTTP server and PostgreSQL storage layer. Authentication and payments are not implemented yet.
+**Status:** registration, login and user profiles. Payments are not implemented yet.
 
 ## Run
 
@@ -10,7 +10,7 @@ Requires PostgreSQL 13 or newer and the Go version listed in `go.mod`, or newer.
 
 ```sh
 createdb gopay
-cp .env.example .env              # edit DATABASE_URL if needed
+cp .env.example .env              # set JWT_SECRET; edit DATABASE_URL if needed
 set -a; source .env; set +a       # the app does not read .env itself
 go run ./cmd/migrate up
 go run ./cmd/server
@@ -23,6 +23,11 @@ curl http://localhost:8080/health
 | --- | --- | --- |
 | GET | `/health` | Confirms the process is running |
 | GET | `/api/v1/status` | Service name, environment, start time and uptime |
+| POST | `/api/v1/auth/register` | Creates a user from `email`, `full_name` and `password` |
+| POST | `/api/v1/auth/login` | Returns an access token for `email` and `password` |
+| GET | `/api/v1/users/me` | The caller's profile. Needs `Authorization: Bearer <token>` |
+
+Passwords must be at least 12 characters and at most 72 bytes.
 
 Every response uses the same envelope:
 
@@ -31,11 +36,11 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `INTERNAL_ERROR` (500).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INTERNAL_ERROR` (500).
 
 ## Configuration
 
-Settings come from environment variables. Only `DATABASE_URL` is required.
+Settings come from environment variables. `DATABASE_URL` and `JWT_SECRET` are required.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -44,6 +49,8 @@ Settings come from environment variables. Only `DATABASE_URL` is required.
 | `PORT` | `8080` | HTTP port |
 | `SHUTDOWN_TIMEOUT` | `10s` | Time allowed for in-flight requests on shutdown |
 | `DATABASE_URL` | none | PostgreSQL connection URL |
+| `JWT_SECRET` | none | Signs access tokens; at least 32 bytes. Generate with `openssl rand -hex 32` |
+| `JWT_ACCESS_TTL` | `15m` | Access token lifetime |
 | `DB_MAX_CONNS` | `10` | Most connections one instance opens |
 | `DB_MIN_CONNS` | `2` | Connections kept open when idle |
 | `DB_MAX_CONN_LIFETIME` | `1h` | Age at which a connection is replaced |
@@ -83,8 +90,9 @@ TEST_DATABASE_URL="$DATABASE_URL" go test -race ./tests
 | `cmd/server` | Entry point: loads config, wires dependencies, starts the server |
 | `cmd/migrate` | Applies and reverts migrations |
 | `internal/config` | Environment-based settings |
+| `internal/auth` | Creates and validates access tokens |
 | `internal/routes` | Maps URLs to handlers |
-| `internal/middleware` | Request logging and panic recovery |
+| `internal/middleware` | Request logging, panic recovery, body size limit and authentication |
 | `internal/handler` | HTTP requests and responses |
 | `internal/response` | The JSON envelope used by every endpoint |
 | `internal/service` | Business logic |
