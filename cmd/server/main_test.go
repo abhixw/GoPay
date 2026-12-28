@@ -53,15 +53,22 @@ func TestRun(t *testing.T) {
 		}
 		return 0, "server did not start"
 	}
-	for path, want := range map[string]int{"/health": 200, "/api/v1/status": 200, "/api/v1/wallet": 401} {
+	for path, want := range map[string]int{"/health": 200, "/ready": 200, "/api/v1/status": 200, "/api/v1/wallet": 401} {
 		if status, body := get(path); status != want {
 			t.Errorf("GET %s = %d %s, want %d", path, status, body, want)
 		}
 	}
 
+	if err := healthcheck(ctx); err != nil {
+		t.Errorf("healthcheck() error = %v", err)
+	}
+
 	cancel()
 	if err := wait(t, "run", done); err != nil {
 		t.Errorf("run() error = %v, want a clean shutdown", err)
+	}
+	if healthcheck(context.Background()) == nil {
+		t.Error("healthcheck() passed after the server stopped")
 	}
 }
 

@@ -4,7 +4,33 @@ A cloud-native payment backend written in Go with the Gin framework.
 
 **Status:** registration, login, wallets and transfers between users. Deposits and withdrawals are not implemented yet.
 
-## Run
+## Run with Docker
+
+Create `.env` once, then start everything:
+
+```sh
+cp .env.example .env
+sed -i.bak -e "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env && rm .env.bak
+
+docker compose up --build
+curl http://localhost:8080/ready
+```
+
+Compose starts PostgreSQL and Redis, runs the migrations, then starts the app. PostgreSQL and Redis are reachable only from other containers. It uses its own settings for `DATABASE_URL` and `REDIS_URL`, not the ones in `.env`.
+
+```sh
+docker compose exec postgres psql -U gopay                # open a database shell
+docker compose exec -T postgres psql -U gopay \
+  -v email=a@example.com -v amount=100000 < docs/dev-deposit.sql   # add test money
+docker compose logs -f app
+docker compose down                                       # stop; data is kept
+docker compose down -v                                    # stop and DELETE all data
+```
+
+PostgreSQL reads `POSTGRES_PASSWORD` only when it first creates its data. Changing it later needs `ALTER USER`, or `down -v` to start again.
+
+## Run without Docker
 
 Requires PostgreSQL 13 or newer and the Go version listed in `go.mod`, or newer.
 
@@ -22,6 +48,7 @@ curl http://localhost:8080/health
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Confirms the process is running |
+| GET | `/ready` | Confirms the database is reachable too; 503 if not |
 | GET | `/api/v1/status` | Service name, environment, start time and uptime |
 | POST | `/api/v1/auth/register` | Creates a user from `email`, `full_name` and `password` |
 | POST | `/api/v1/auth/login` | Returns an access token for `email` and `password` |
@@ -47,7 +74,7 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` and `IDEMPOTENCY_KEY_REUSED` (422), `INTERNAL_ERROR` (500), `TIMEOUT` (503).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` and `IDEMPOTENCY_KEY_REUSED` (422), `INTERNAL_ERROR` (500), `TIMEOUT` and `NOT_READY` (503).
 
 ### Transfers
 

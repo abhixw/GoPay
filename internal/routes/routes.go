@@ -25,6 +25,7 @@ const (
 // Handlers groups the handlers the router needs.
 type Handlers struct {
 	Health   *handler.HealthHandler
+	Ready    *handler.ReadyHandler
 	Status   *handler.StatusHandler
 	Auth     *handler.AuthHandler
 	User     *handler.UserHandler
@@ -56,6 +57,7 @@ func New(logger *slog.Logger, tokens middleware.TokenValidator, h Handlers) (*gi
 	router.NoMethod(response.MethodNotAllowed)
 
 	router.GET("/health", h.Health.Get)
+	router.GET("/ready", h.Ready.Get)
 
 	v1 := router.Group("/api/v1")
 	v1.GET("/status", h.Status.Get)

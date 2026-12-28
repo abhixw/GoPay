@@ -1,0 +1,82 @@
+# Local stack: docker compose up --build
+# Secrets come from .env, which is never committed or copied into an image.
+name: gopay
+
+x-app: &app
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-database: &database
+  # "postgres" is the service name below: Compose gives every service a DNS name.
+  DATABASE_URL: postgres://gopay@postgres:5432/gopay?sslmode=disable
+  PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+services:
+  app:
+    <<: *app
+    environment:
+      <<: *database
+      APP_ENV: ${APP_ENV:-development}
+      PORT: "8080"
+      SHUTDOWN_TIMEOUT: 10s
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      REDIS_URL: redis://redis:6379/0
+      BALANCE_CACHE_TTL: ${BALANCE_CACHE_TTL:-30s}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started # Optional at runtime, so do not wait for it.
+    stop_grace_period: 15s # Longer than SHUTDOWN_TIMEOUT.
+    restart: unless-stopped
+
+  # Runs once and exits. The app starts only if it succeeds.
+  migrate:
+    <<: *app
+    entrypoint: ["/app/migrate", "up"]
+    environment: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  # PostgreSQL and Redis have no "ports", so only containers can reach them.
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: gopay
+      POSTGRES_DB: gopay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h matters: during first-time setup PostgreSQL listens only on a local
+      # socket, and must not be reported as ready yet.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "gopay", "-d", "gopay"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # Only a cache: nothing to save, and old entries can go when memory is full.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

@@ -31,6 +31,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		if err := healthcheck(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "healthcheck:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// main only reports failure; run does the work and returns errors, so
 	// its deferred cleanup always executes (os.Exit skips defers).
 	if err := run(ctx, logger); err != nil {
@@ -75,6 +83,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	router, err := routes.New(logger, tokens, routes.Handlers{
 		Health:   handler.NewHealthHandler(service.NewHealthService(cfg.AppName, cfg.Env)),
+		Ready:    handler.NewReadyHandler(pool),
 		Status:   handler.NewStatusHandler(service.NewStatusService(cfg.AppName, cfg.Env, startedAt)),
 		Auth:     handler.NewAuthHandler(authService),
 		User:     handler.NewUserHandler(service.NewUserService(users)),

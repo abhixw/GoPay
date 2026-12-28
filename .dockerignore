@@ -1,0 +1,10 @@
+# Ignore everything, then allow only what the build needs. A new secret or
+# local file can then never end up in an image by accident.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!migrations/
+**/*_test.go
+**/.env*
