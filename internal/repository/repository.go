@@ -20,8 +20,10 @@ var (
 
 // Repositories groups repositories that share one database transaction.
 type Repositories struct {
-	Users   UserRepository
-	Wallets WalletRepository
+	Users        UserRepository
+	Wallets      WalletRepository
+	Transactions TransactionRepository
+	Ledger       LedgerRepository
 }
 
 // Transactor makes several repository calls succeed or fail together.
@@ -48,17 +50,31 @@ type WalletRepository interface {
 	// GetByUserID returns the user's wallet in one currency.
 	GetByUserID(ctx context.Context, userID, currency string) (*models.Wallet, error)
 	ListByUserID(ctx context.Context, userID string) ([]models.Wallet, error)
+	// LockByIDs returns the wallets by ID and stops others from changing them
+	// until the surrounding transaction ends. Lock every wallet you need in
+	// one call: separate calls can deadlock.
+	LockByIDs(ctx context.Context, ids ...string) (map[string]models.Wallet, error)
+	// AddBalance adds delta, which may be negative, and returns the new
+	// balance. It returns ErrInvalidData if that would be below zero.
+	AddBalance(ctx context.Context, id string, delta int64) (int64, error)
 }
 
 // TransactionRepository stores transactions. It only records them; it never
 // changes wallet balances.
 type TransactionRepository interface {
-	// Create inserts tx as pending and fills in its ID, status and timestamps.
+	// Create inserts tx and fills in its ID and timestamps. An empty Status
+	// means pending.
 	Create(ctx context.Context, tx *models.Transaction) error
 	GetByID(ctx context.Context, id string) (*models.Transaction, error)
 	// ListByWalletID returns money in and out of a wallet, newest first.
 	ListByWalletID(ctx context.Context, walletID string, limit, offset int) ([]models.Transaction, error)
 	UpdateStatus(ctx context.Context, id string, status models.TransactionStatus) error
+}
+
+// LedgerRepository records balance changes. Entries can never be changed.
+type LedgerRepository interface {
+	// Create inserts entry and fills in its ID and timestamp.
+	Create(ctx context.Context, entry *models.LedgerEntry) error
 }
 
 // IdempotencyRepository stores idempotency keys.

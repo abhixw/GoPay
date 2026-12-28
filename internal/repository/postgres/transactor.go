@@ -26,8 +26,10 @@ func (t *Transactor) WithinTx(ctx context.Context, fn func(repository.Repositori
 	// BeginFunc commits if the function returns nil, otherwise rolls back.
 	err := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error {
 		return fn(repository.Repositories{
-			Users:   NewUserRepository(tx),
-			Wallets: NewWalletRepository(tx),
+			Users:        NewUserRepository(tx),
+			Wallets:      NewWalletRepository(tx),
+			Transactions: NewTransactionRepository(tx),
+			Ledger:       NewLedgerRepository(tx),
 		})
 	})
 	return wrapError("transaction", err)

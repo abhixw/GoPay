@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,6 +25,12 @@ func writeError(c *gin.Context, err error) {
 		response.Unauthorized(c, response.CodeInvalidCredentials, "invalid email or password")
 	case errors.Is(err, service.ErrWalletNotFound):
 		response.Error(c, http.StatusNotFound, response.CodeWalletNotFound, "wallet not found")
+	case errors.Is(err, service.ErrReceiverNotFound):
+		response.Error(c, http.StatusNotFound, response.CodeReceiverNotFound, "receiver not found")
+	case errors.Is(err, service.ErrSameWallet):
+		response.Error(c, http.StatusBadRequest, response.CodeSameWallet, "you cannot transfer money to yourself")
+	case errors.Is(err, service.ErrInsufficientBalance):
+		response.Error(c, http.StatusUnprocessableEntity, response.CodeInsufficientBalance, "insufficient balance")
 	default:
 		_ = c.Error(err)
 		response.InternalError(c)
@@ -37,9 +45,17 @@ func bindJSON(c *gin.Context, dst any) bool {
 		return true
 	}
 	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	var wrongType *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &tooLarge):
 		response.Error(c, http.StatusRequestEntityTooLarge, response.CodeTooLarge, "request body is too large")
-	} else {
+	case errors.As(err, &wrongType) && wrongType.Field != "":
+		want := "text"
+		if wrongType.Type.Kind() == reflect.Int64 {
+			want = "a whole number"
+		}
+		response.Error(c, http.StatusBadRequest, response.CodeValidation, wrongType.Field+" must be "+want)
+	default:
 		response.Error(c, http.StatusBadRequest, response.CodeInvalidRequest, "request body must be valid JSON")
 	}
 	return false

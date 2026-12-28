@@ -2,7 +2,7 @@
 
 A cloud-native payment backend written in Go with the Gin framework.
 
-**Status:** registration, login, user profiles and wallets. Payments are not implemented yet.
+**Status:** registration, login, wallets and transfers between users. Deposits and withdrawals are not implemented yet.
 
 ## Run
 
@@ -28,8 +28,9 @@ curl http://localhost:8080/health
 | GET | `/api/v1/users/me` | The caller's profile |
 | GET | `/api/v1/wallet` | The caller's wallet, created at registration |
 | GET | `/api/v1/wallet/balance` | Only the balance |
+| POST | `/api/v1/transfers` | Sends `amount` paise to `receiver_email`; `currency` must be `INR` |
 
-`/users/me` and `/wallet` endpoints need an `Authorization: Bearer <token>` header.
+`/users/me`, `/wallet` and `/transfers` endpoints need an `Authorization: Bearer <token>` header.
 
 Money is always an integer in minor units (paise). `formatted` is for display only:
 
@@ -46,7 +47,19 @@ Every response uses the same envelope:
 {"success":false,"error":{"code":"NOT_FOUND","message":"resource not found"}}
 ```
 
-Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND` and `WALLET_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INTERNAL_ERROR` (500).
+Error codes: `INVALID_REQUEST` and `VALIDATION_ERROR` and `SAME_WALLET` (400), `UNAUTHORIZED`, `TOKEN_EXPIRED` and `INVALID_CREDENTIALS` (401), `NOT_FOUND`, `WALLET_NOT_FOUND` and `RECEIVER_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `EMAIL_TAKEN` (409), `REQUEST_TOO_LARGE` (413), `INSUFFICIENT_BALANCE` (422), `INTERNAL_ERROR` (500).
+
+### Transfers
+
+The debit, credit, transaction and ledger entries are saved in one database transaction. Both wallets are locked in ID order first, so simultaneous transfers cannot overspend or deadlock. `ledger_entries` is append-only, and a wallet's balance always equals the sum of its entries.
+
+**Retrying a transfer sends the money again.** Idempotency keys are not implemented yet.
+
+To add test money locally:
+
+```sh
+psql "$DATABASE_URL" -v email=a@example.com -v amount=100000 -f docs/dev-deposit.sql
+```
 
 ## Configuration
 

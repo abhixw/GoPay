@@ -59,6 +59,16 @@ type Transaction struct {
 	UpdatedAt    time.Time
 }
 
+// LedgerEntry records one change to one wallet's balance.
+type LedgerEntry struct {
+	ID            int64
+	TransactionID string
+	WalletID      string
+	Amount        int64 // Minor units: negative for a debit, positive for a credit.
+	BalanceAfter  int64
+	CreatedAt     time.Time
+}
+
 // IdempotencyKey remembers the response to a request, so a client can retry
 // it safely.
 type IdempotencyKey struct {

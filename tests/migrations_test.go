@@ -40,7 +40,7 @@ func TestMigrationsUpAndDown(t *testing.T) {
 	}
 	defer migrator.Close()
 
-	want := []string{"idempotency_keys", "transactions", "users", "wallets"}
+	want := []string{"idempotency_keys", "ledger_entries", "transactions", "users", "wallets"}
 
 	// Going up again after a full revert proves the down migrations are complete.
 	for range 2 {

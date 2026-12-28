@@ -80,6 +80,54 @@ func (r *WalletRepository) ListByUserID(ctx context.Context, userID string) ([]m
 	return wallets, wrapError("list wallets by user", err)
 }
 
+// LockByIDs implements repository.WalletRepository.
+func (r *WalletRepository) LockByIDs(ctx context.Context, ids ...string) (map[string]models.Wallet, error) {
+	// ORDER BY id makes every transaction lock wallets in the same order. If
+	// one locked A then B while another locked B then A, each would wait for
+	// the other forever: a deadlock.
+	const query = `
+		SELECT id, user_id, currency, balance, created_at, updated_at
+		FROM wallets
+		WHERE id = ANY($1)
+		ORDER BY id
+		FOR UPDATE`
+
+	rows, err := r.db.Query(ctx, query, ids)
+	if err != nil {
+		return nil, wrapError("lock wallets", err)
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (models.Wallet, error) {
+		return scanWallet(row)
+	})
+	if err != nil {
+		return nil, wrapError("lock wallets", err)
+	}
+
+	wallets := make(map[string]models.Wallet, len(list))
+	for _, w := range list {
+		wallets[w.ID] = w
+	}
+	for _, id := range ids {
+		if _, ok := wallets[id]; !ok {
+			return nil, wrapError("lock wallets", pgx.ErrNoRows)
+		}
+	}
+	return wallets, nil
+}
+
+// AddBalance implements repository.WalletRepository.
+func (r *WalletRepository) AddBalance(ctx context.Context, id string, delta int64) (int64, error) {
+	const query = `
+		UPDATE wallets
+		SET balance = balance + $2, updated_at = now()
+		WHERE id = $1
+		RETURNING balance`
+
+	var balance int64
+	err := r.db.QueryRow(ctx, query, id, delta).Scan(&balance)
+	return balance, wrapError("add to wallet balance", err)
+}
+
 func scanWallet(row pgx.Row) (models.Wallet, error) {
 	var w models.Wallet
 	err := row.Scan(&w.ID, &w.UserID, &w.Currency, &w.Balance, &w.CreatedAt, &w.UpdatedAt)

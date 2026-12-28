@@ -65,9 +65,10 @@ func newAPI(t *testing.T) *api {
 	}
 	logs := &syncBuffer{}
 	router, err := routes.New(slog.New(slog.NewJSONHandler(logs, nil)), tokens, routes.Handlers{
-		Auth:   handler.NewAuthHandler(authService),
-		User:   handler.NewUserHandler(service.NewUserService(users)),
-		Wallet: handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(db))),
+		Auth:     handler.NewAuthHandler(authService),
+		User:     handler.NewUserHandler(service.NewUserService(users)),
+		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(db))),
+		Transfer: handler.NewTransferHandler(service.NewTransferService(postgres.NewTransactor(db))),
 	})
 	if err != nil {
 		t.Fatal(err)

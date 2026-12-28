@@ -17,11 +17,12 @@ const maxBodyBytes = 1 << 20 // 1 MiB
 
 // Handlers groups the handlers the router needs.
 type Handlers struct {
-	Health *handler.HealthHandler
-	Status *handler.StatusHandler
-	Auth   *handler.AuthHandler
-	User   *handler.UserHandler
-	Wallet *handler.WalletHandler
+	Health   *handler.HealthHandler
+	Status   *handler.StatusHandler
+	Auth     *handler.AuthHandler
+	User     *handler.UserHandler
+	Wallet   *handler.WalletHandler
+	Transfer *handler.TransferHandler
 }
 
 // New builds the router with global middleware and all routes registered.
@@ -54,6 +55,7 @@ func New(logger *slog.Logger, tokens middleware.TokenValidator, h Handlers) (*gi
 	protected.GET("/users/me", h.User.Me)
 	protected.GET("/wallet", h.Wallet.Get)
 	protected.GET("/wallet/balance", h.Wallet.Balance)
+	protected.POST("/transfers", h.Transfer.Create)
 
 	return router, nil
 }

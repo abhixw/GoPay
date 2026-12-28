@@ -60,17 +60,19 @@ func run(logger *slog.Logger) error {
 	// Dependency injection: build each layer and pass it to the next.
 	users := postgres.NewUserRepository(pool)
 	tokens := auth.NewTokenManager(cfg.Auth.JWTSecret, cfg.Auth.TokenTTL)
-	authService, err := service.NewAuthService(users, postgres.NewTransactor(pool), tokens, service.PasswordCost)
+	transactor := postgres.NewTransactor(pool)
+	authService, err := service.NewAuthService(users, transactor, tokens, service.PasswordCost)
 	if err != nil {
 		return fmt.Errorf("create auth service: %w", err)
 	}
 
 	router, err := routes.New(logger, tokens, routes.Handlers{
-		Health: handler.NewHealthHandler(service.NewHealthService(cfg.AppName, cfg.Env)),
-		Status: handler.NewStatusHandler(service.NewStatusService(cfg.AppName, cfg.Env, startedAt)),
-		Auth:   handler.NewAuthHandler(authService),
-		User:   handler.NewUserHandler(service.NewUserService(users)),
-		Wallet: handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(pool))),
+		Health:   handler.NewHealthHandler(service.NewHealthService(cfg.AppName, cfg.Env)),
+		Status:   handler.NewStatusHandler(service.NewStatusService(cfg.AppName, cfg.Env, startedAt)),
+		Auth:     handler.NewAuthHandler(authService),
+		User:     handler.NewUserHandler(service.NewUserService(users)),
+		Wallet:   handler.NewWalletHandler(service.NewWalletService(postgres.NewWalletRepository(pool))),
+		Transfer: handler.NewTransferHandler(service.NewTransferService(transactor)),
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

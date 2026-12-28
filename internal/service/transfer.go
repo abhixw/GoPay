@@ -1,0 +1,148 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"gopay/internal/models"
+	"gopay/internal/repository"
+)
+
+// transferTimeout limits how long a transfer may wait for locks. It is shorter
+// than the server's write timeout, so the client still gets a response.
+const transferTimeout = 10 * time.Second
+
+// TransferRequest describes a transfer. SenderID must come from the verified
+// access token, never from the request body.
+type TransferRequest struct {
+	SenderID      string
+	ReceiverEmail string
+	Amount        int64 // Minor units.
+	Currency      string
+}
+
+// TransferService moves money between users.
+type TransferService struct {
+	tx repository.Transactor
+}
+
+// NewTransferService returns a TransferService that uses tx.
+func NewTransferService(tx repository.Transactor) *TransferService {
+	return &TransferService{tx: tx}
+}
+
+// Transfer moves money from the sender to the receiver. The debit, the credit,
+// the transaction and its ledger entries are all saved, or none of them are.
+func (s *TransferService) Transfer(ctx context.Context, req TransferRequest) (*models.Transaction, error) {
+	if req.Amount <= 0 {
+		return nil, &ValidationError{Message: "amount must be greater than zero"}
+	}
+	if req.Currency != models.CurrencyINR {
+		return nil, &ValidationError{Message: "currency must be " + models.CurrencyINR}
+	}
+	receiverEmail := normalizeEmail(req.ReceiverEmail)
+	if receiverEmail == "" {
+		return nil, &ValidationError{Message: "receiver_email is required"}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+
+	var transfer *models.Transaction
+	err := s.tx.WithinTx(ctx, func(repos repository.Repositories) error {
+		senderWalletID, receiverWalletID, err := findWallets(ctx, repos, req.SenderID, receiverEmail, req.Currency)
+		if err != nil {
+			return err
+		}
+		transfer, err = move(ctx, repos, senderWalletID, receiverWalletID, req.Amount, req.Currency)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("transfer: %w", err)
+	}
+	return transfer, nil
+}
+
+// findWallets returns only IDs. Balances read here would not be locked yet, so
+// they could be out of date by the time they are used.
+func findWallets(ctx context.Context, repos repository.Repositories, senderID, receiverEmail, currency string) (senderWalletID, receiverWalletID string, err error) {
+	receiver, err := repos.Users.GetByEmail(ctx, receiverEmail)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", "", ErrReceiverNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if receiver.ID == senderID {
+		return "", "", ErrSameWallet
+	}
+
+	senderWallet, err := repos.Wallets.GetByUserID(ctx, senderID, currency)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", "", ErrWalletNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	receiverWallet, err := repos.Wallets.GetByUserID(ctx, receiver.ID, currency)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", "", ErrReceiverNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return senderWallet.ID, receiverWallet.ID, nil
+}
+
+// move locks both wallets, checks the balance and records the transfer. It
+// must run inside a transaction.
+func move(ctx context.Context, repos repository.Repositories, fromID, toID string, amount int64, currency string) (*models.Transaction, error) {
+	// From here until commit or rollback, no other transfer can change either
+	// balance, so the check below stays true.
+	wallets, err := repos.Wallets.LockByIDs(ctx, fromID, toID)
+	if err != nil {
+		return nil, err
+	}
+	if wallets[fromID].Balance < amount {
+		return nil, ErrInsufficientBalance
+	}
+	if wallets[toID].Balance > math.MaxInt64-amount {
+		return nil, &ValidationError{Message: "amount is too large"}
+	}
+
+	transfer := &models.Transaction{
+		Type:         models.TransactionTransfer,
+		Status:       models.StatusCompleted, // Becomes visible only on commit.
+		FromWalletID: &fromID,
+		ToWalletID:   &toID,
+		Amount:       amount,
+		Currency:     currency,
+	}
+	if err := repos.Transactions.Create(ctx, transfer); err != nil {
+		return nil, err
+	}
+	if err := post(ctx, repos, transfer.ID, fromID, -amount); err != nil {
+		return nil, fmt.Errorf("debit: %w", err)
+	}
+	if err := post(ctx, repos, transfer.ID, toID, amount); err != nil {
+		return nil, fmt.Errorf("credit: %w", err)
+	}
+	return transfer, nil
+}
+
+// post changes one balance and writes the matching ledger entry.
+func post(ctx context.Context, repos repository.Repositories, transactionID, walletID string, amount int64) error {
+	balance, err := repos.Wallets.AddBalance(ctx, walletID, amount)
+	if err != nil {
+		return err
+	}
+	return repos.Ledger.Create(ctx, &models.LedgerEntry{
+		TransactionID: transactionID,
+		WalletID:      walletID,
+		Amount:        amount,
+		BalanceAfter:  balance,
+	})
+}
